@@ -63,3 +63,9 @@ Después de escribir se vuelve a leer la columna Id y la corrida falla si alguna
 ## Actualización 2026-12-01: columna "Folio cargo adic."
 
 La última columna del reporte (la 62) pasó de llamarse `IdApp` a **"Folio cargo adic."** (ver ADR 0017). Se escribe como texto. Una hoja con el encabezado viejo se acepta (`ALIAS_ENCABEZADO`) y su encabezado se reescribe en la siguiente corrida que escriba algo; el encabezado se escribe ahora en cada escritura, no sólo cuando la pestaña está vacía.
+
+## Actualización 2026-12-01: cada hora
+
+Las órdenes cambian durante el día (estatus, días en taller, diagnóstico, folio de cargo adicional y altas nuevas): una corrida diaria a las 8:40 dejaba el archivo con horas de atraso (en una prueba en seco de la tarde había 451 filas con cambios y 7 órdenes nuevas desde la mañana). Ahora corre **a las 8:40 y después cada hora al :07, todos los días hasta las 19:00**, con el reloj de GitHub de respaldo cada hora al :45 (8:45 a 18:45). El minuto :07 no choca con los demás disparadores del Vigilante (:17, :27, :37, :47, :57). La corrida es una consulta de unos 20 segundos más la escritura por Id, así que no pesa; `concurrency` impide que dos corridas se encimen.
+
+Sigue sin escribirse la hora de la última actualización en la hoja porque el archivo no tiene columnas libres a la derecha (queda el aviso en el log); mostrarla requiere agregar una columna o usar otra pestaña, y la decisión es de quien administra el archivo.

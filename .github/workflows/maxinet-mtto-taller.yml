@@ -2,10 +2,12 @@ name: Maxinet Mtto Taller Sync
 
 on:
   schedule:
-    # 8:45 AM hora Ciudad de México (UTC-6, sin horario de verano desde 2022), una vez al día. Es el respaldo del disparo
-    # del Vigilante (ventana por agregar): el reloj de GitHub llega con horas de retraso. La consulta de Maxinet tarda
-    # ~10 segundos y la corrida completa un par de minutos.
-    - cron: "45 14 * * *"
+    # Respaldo: cada hora al :45, de 8:45 a 18:45 hora Ciudad de México (UTC-6, sin horario de verano desde 2022).
+    # GitHub no garantiza la hora de los cron (llega con horas de retraso); el disparo puntual es el
+    # workflow_dispatch que lanza el Apps Script Vigilante_Maxinet (8:40 y cada hora al :07, todos los días).
+    # Las órdenes cambian durante el día (estatus, días en taller, diagnóstico, folio): por eso es cada hora. La consulta
+    # de Maxinet tarda ~20 segundos y la corrida completa un par de minutos.
+    - cron: "45 14-23,0 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
