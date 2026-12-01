@@ -2,11 +2,12 @@ name: Maxinet Unidades en Proceso de Venta Sync
 
 on:
   schedule:
-    # 8:00 AM hora Ciudad de México (UTC-6, sin horario de verano desde 2022), una vez al día. GitHub no garantiza la
-    # hora de los cron (llega con horas de retraso): el disparo puntual es el workflow_dispatch que lanza el Apps
-    # Script Vigilante_Maxinet a las 8:00. La consulta tarda unos 5 segundos y la corrida completa menos de 2 minutos.
+    # Respaldo: cada hora al :15, de 8:15 a 18:15 hora Ciudad de México (UTC-6, sin horario de verano desde 2022).
+    # GitHub no garantiza la hora de los cron (llega con horas de retraso): el disparo puntual es el workflow_dispatch
+    # que lanza el Apps Script Vigilante_Maxinet (8:00 y cada hora al :12, todos los días). Las unidades cambian de
+    # estatus durante el día. La consulta tarda unos 5 segundos y la corrida completa menos de 2 minutos.
     # ESTATUS_UNIDADES_VENTA (variable del repositorio, opcional): 1 Abierto (por omisión, ya incluye las propuestas), 10, 0, 11, 2 o varios separados por coma.
-    - cron: "0 14 * * *"
+    - cron: "15 14-23,0 * * *"
   workflow_dispatch: {}
 
 permissions:
