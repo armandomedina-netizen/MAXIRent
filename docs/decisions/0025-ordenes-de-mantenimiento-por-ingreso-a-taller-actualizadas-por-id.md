@@ -59,3 +59,7 @@ Después de escribir se vuelve a leer la columna Id y la corrida falla si alguna
 - Las 92 órdenes que aún no ingresan a taller no están en la hoja, y una orden cuyo ingreso se borre o se corrija a otro año queda con su última versión.
 - La consulta es siempre completa (el año entero, ~6,200 órdenes y creciendo); a cambio la escritura es mínima. Si algún día la consulta se vuelve lenta, se puede acotar a las órdenes sin cerrar más una ventana de cierres recientes, con el riesgo de perder un cierre antiguo.
 - La guardia de actualización (ADR 0015) todavía no cubre este archivo; agregarla es un cambio aparte.
+
+## Actualización 2026-12-01: columna "Folio cargo adic."
+
+La última columna del reporte (la 62) pasó de llamarse `IdApp` a **"Folio cargo adic."** (ver ADR 0017). Se escribe como texto. Una hoja con el encabezado viejo se acepta (`ALIAS_ENCABEZADO`) y su encabezado se reescribe en la siguiente corrida que escriba algo; el encabezado se escribe ahora en cada escritura, no sólo cuando la pestaña está vacía.
