@@ -39,3 +39,11 @@ Una pestaña nueva, `ORDENES MTTO`, en la Base LP copia, con su propia automatiz
 - La pestaña se crea sola en la primera corrida (por eso el secret `WORKSHEET_MTTO_ORDENES` es opcional y sólo acepta el nombre).
 - La guardia de actualización todavía no la cubre: agregarla es un cambio aparte.
 - Quien quiera conservar los meses cerrados necesita una pestaña congelada por mes; no se hizo porque no se pidió.
+
+## Actualización 2026-12-01: columna "Folio cargo adic."
+
+Maxinet nombró **"Folio cargo adic."** a la última columna del reporte (la 62; antes se llamaba `IdApp`). El ancho no cambió (62 celdas por fila), así que las salvaguardas no se activaron y las corridas siguieron en verde; lo que cambió es el nombre y el contenido (un folio, por ejemplo `6254`).
+
+- `COLUMNAS_REPORTE` y el encabezado de la hoja (columna `BC`) usan el nombre nuevo. Se escribe como **texto**, no como número, porque es un folio y no debe perder ceros a la izquierda ni letras.
+- Una hoja que todavía tiene `IdApp` en `BC1` se acepta (`ALIAS_ENCABEZADO`) y la corrida la corrige sola, porque cada corrida reescribe el encabezado. No hace falta tocar la hoja a mano.
+- Mismo cambio en `maxinet-mtto-taller` (ADR 0025), que lee el mismo reporte.

@@ -35,7 +35,7 @@ def _correr(hoja, nuevas, desde="2026-01-01", hasta="2026-11-03"):
 # ---------------------------------------------------------------- forma del reporte
 def test_el_reporte_tiene_62_columnas_y_la_hoja_59_sin_botones():
     assert m.ANCHO_REPORTE == 62
-    assert len(m.ENCABEZADO) == 59 and m.ENCABEZADO[0] == "Id" and m.ENCABEZADO[-1] == "IdApp"
+    assert len(m.ENCABEZADO) == 59 and m.ENCABEZADO[0] == "Id" and m.ENCABEZADO[-1] == "Folio cargo adic."
     assert "" not in m.ENCABEZADO and "Nombre Contacto" in m.ENCABEZADO and "Correo" in m.ENCABEZADO
     assert m.ULT_COL == "BG" and m.COL_ESTADO == "BI"
     assert m.FECHAS | m.HORAS | m.NUMEROS <= set(m.ENCABEZADO)
@@ -49,7 +49,7 @@ def test_el_encabezado_coincide_con_la_lista_de_columnas_pedida():
                "Hora Entrega Cliente,Fecha Cierre,Hora Cierre,Fecha Reingreso,Hora Reingreso,Motivo Reingreso,Facturado,"
                "Pagado,Costo Total,Cobro cliente,Monto cliente,Costo Real,Comentarios Cliente,Diagnóstico,"
                "Se ha realizado la afinación de esta unidad?,CANTIDAD LLANTAS,Responsable Alta,Nombre Contacto,"
-               "Tel. Contacto,Cel. Contacto,Correo,PUDate,ReturnDate,Asesor,Origen,IdApp").split(",")
+               "Tel. Contacto,Cel. Contacto,Correo,PUDate,ReturnDate,Asesor,Origen,Folio cargo adic.").split(",")
     assert m.ENCABEZADO == pedidas
 
 
@@ -326,6 +326,20 @@ def test_encabezado_distinto_detiene_sin_escribir():
     with pytest.raises(RuntimeError, match="encabezado distinto"):
         _correr(hoja, _filas(1))
     assert hoja.escrituras == []
+
+
+def test_el_folio_de_cargo_adicional_se_escribe_como_texto():
+    assert "Folio cargo adic." not in m.NUMEROS
+    assert m._valor("Folio cargo adic.", "6254") == "6254"
+
+
+def test_una_hoja_con_el_nombre_viejo_idapp_se_acepta_y_se_corrige_sola():
+    viejo = m.ENCABEZADO[:-1] + ["IdApp"]
+    hoja = HojaFalsa([viejo, *_filas(1)])
+    _correr(hoja, _filas(1, 2))
+    n = len(m.ENCABEZADO)
+    assert hoja.celdas[0][:n] == m.ENCABEZADO and hoja.celdas[0][n - 1] == "Folio cargo adic."
+    assert [f[m.COL_ID] for f in hoja.celdas[1:3]] == [1, 2]
 
 
 def test_id_repetido_en_la_hoja_detiene_sin_escribir():

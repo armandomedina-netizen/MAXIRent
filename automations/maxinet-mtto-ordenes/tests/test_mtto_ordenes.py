@@ -26,7 +26,7 @@ def _hoja_con(*filas_hoja):
 # ---------------------------------------------------------------- forma del reporte
 def test_el_reporte_tiene_62_columnas_y_la_hoja_55_sin_botones_ni_contacto():
     assert m.ANCHO_REPORTE == 62
-    assert len(m.ENCABEZADO) == 55 and m.ENCABEZADO[0] == "Id" and m.ENCABEZADO[-1] == "IdApp"
+    assert len(m.ENCABEZADO) == 55 and m.ENCABEZADO[0] == "Id" and m.ENCABEZADO[-1] == "Folio cargo adic."
     assert "" not in m.ENCABEZADO
     assert not set(m.COLUMNAS_CONTACTO) & set(m.ENCABEZADO)
     assert m.ULT_COL == "BC"
@@ -248,6 +248,21 @@ def test_encabezado_distinto_detiene_sin_escribir():
     with pytest.raises(RuntimeError, match="encabezado distinto"):
         m.refrescar(hoja, hoja.spreadsheet, hoja.title, _filas(1), "2026-10-01", "2026-10-26")
     assert hoja.escrituras == []
+
+
+def test_el_folio_de_cargo_adicional_se_escribe_como_texto():
+    assert "Folio cargo adic." not in m.NUMEROS
+    assert m._valor("Folio cargo adic.", "6254") == "6254"
+    assert m._valor("Folio cargo adic.", "00123") == "00123"
+
+
+def test_una_hoja_con_el_nombre_viejo_idapp_se_acepta_y_se_corrige_sola():
+    viejo = m.ENCABEZADO[:-1] + ["IdApp"]
+    hoja = HojaFalsa([viejo, *_filas(1)])
+    r = m.refrescar(hoja, hoja.spreadsheet, hoja.title, _filas(1, 2), "2026-10-01", "2026-10-26")
+    assert r["despues"] == 2 and hoja.escrituras
+    n = len(m.ENCABEZADO)
+    assert hoja.celdas[0][:n] == m.ENCABEZADO and hoja.celdas[0][n - 1] == "Folio cargo adic."
 
 
 def test_sin_ordenes_no_escribe_nada():
