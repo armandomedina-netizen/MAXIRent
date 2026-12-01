@@ -26,3 +26,7 @@ La página carga una tabla DataTable desde `POST json/unidades-venta-all.php` co
 
 - La corrida de las 8:00 la lanza el Vigilante (ventana agregada al archivo; falta pegarlo en Apps Script) y el reloj de GitHub de respaldo.
 - Si Maxinet agrega o quita columnas, la corrida falla sin escribir con el ancho en el mensaje; el procedimiento es el de `docs/automatizaciones.md` (ajustar `ENCABEZADO`, el encabezado de la pestaña y el ancho).
+
+## Actualización 2026-12-01: cada hora
+
+La corrida diaria de las 8:00 resultó insuficiente: el reloj de GitHub la llegaba a lanzar a las 15:38 o a las 22:34 y la ventana de 8:00 del Vigilante no estaba pegada en Apps Script, así que la hoja quedaba con horas (o un día) de atraso aunque ninguna corrida fallara. Como los estatus de las unidades cambian durante el día, ahora corre **a las 8:00 y después cada hora al :12, todos los días hasta las 19:00**, con el reloj de GitHub de respaldo cada hora al :15 (8:15 a 18:15). El minuto :12 no choca con los demás disparadores del Vigilante (:07, :17, :27, :37, :47, :57). La corrida es una consulta de unos 5 segundos y reescribe la hoja completa por Id; `concurrency` impide que dos corridas se encimen.
