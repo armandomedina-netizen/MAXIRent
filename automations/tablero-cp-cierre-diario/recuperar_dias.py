@@ -30,8 +30,8 @@ from urllib3.util.retry import Retry
 
 log = logging.getLogger("tablero_cp_cierre_diario")
 
-ANCHO_REPORTE = 42            # Fecha ... Meses uso; el reporte trae antes una columna de acciones
-ANCHO_FLOTA_CP = 41           # Fecha ... EntryDate: lo que importa FLOTA CP (E:AS). "Meses uso" (4-nov-2026) no se importa
+ANCHO_REPORTE = 49            # Fecha ... Remanente ajustado 14% (26-nov-2026); el reporte trae antes una columna de acciones
+ANCHO_FLOTA_CP = 41           # Fecha ... EntryDate: lo que importa FLOTA CP (E:AS). "Meses uso" (4-nov-2026) y las siete columnas de precio y depreciación (26-nov-2026) no se importan
 PRIMERA_CRUDA = 5             # columna E de FLOTA CP
 ESTATICAS = ("D", "AT", "AU", "AW")           # por placa, no cambian entre días
 LATERAL = ("AX", "AY", "AZ", "BA")            # tabla lateral de antigüedad: se toma tal cual de hoy
@@ -43,6 +43,16 @@ REINTENTOS = 5
 
 class FormulaNoSoportada(Exception):
     pass
+
+
+class FotoNoDisponible(RuntimeError):
+    """Maxinet no tiene la foto de flota de ese día (responde 0 filas). Pasa cuando su servidor está caído a la hora en que
+    la genera (sábado 21-nov-2026, 29-oct-2026): no es un error de nuestro lado ni se arregla reintentando, y no debe
+    impedir que se cierren los demás días."""
+
+    def __init__(self, fecha: dt.date):
+        super().__init__(f"Maxinet no tiene la foto de flota del {fecha.isoformat()} (0 filas)")
+        self.fecha = fecha
 
 
 # ---------------------------------------------------------------- utilidades
@@ -98,7 +108,7 @@ def _sesion() -> requests.Session:
 
 
 def descargar_flota(fecha: dt.date) -> list:
-    """Filas del reporte de flota de Maxinet para la fecha (42 valores; armar_columnas usa los 41 primeros)."""
+    """Filas del reporte de flota de Maxinet para la fecha (49 valores; armar_columnas usa los 41 primeros)."""
     base = os.environ["MAXINET_BASE_URL"].rstrip("/")
     s = _sesion()
     r = s.post(f"{base}/includes/users/AccessValidate.php",
@@ -108,6 +118,8 @@ def descargar_flota(fecha: dt.date) -> list:
     r = s.post(f"{base}/includes/gpsrt/reporte-flota-maxirent.php",
                data={"Desde": fecha.isoformat(), "Hasta": fecha.isoformat()}, timeout=TIMEOUT)
     filas = [f[1:] for f in json.loads(r.content.decode("utf-8-sig"))["data"]]
+    if not filas:
+        raise FotoNoDisponible(fecha)
     anchos = {len(f) for f in filas}
     if anchos != {ANCHO_REPORTE}:
         raise RuntimeError(f"El reporte de flota trae {sorted(anchos)} columnas y se esperaban {ANCHO_REPORTE}")

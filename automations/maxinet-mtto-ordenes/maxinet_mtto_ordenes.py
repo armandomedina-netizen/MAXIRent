@@ -71,8 +71,11 @@ COLUMNAS_REPORTE = [
     "Cobro cliente", "Monto cliente", "Costo Real", "Comentarios Cliente", "Diagnóstico",
     "Se ha realizado la afinación de esta unidad?", "CANTIDAD LLANTAS", "Responsable Alta",
     "Nombre Contacto", "Tel. Contacto", "Cel. Contacto", "Correo",
-    "PUDate", "ReturnDate", "Asesor", "Origen", "IdApp",
+    "PUDate", "ReturnDate", "Asesor", "Origen", "Folio cargo adic.",
 ]
+# Nombres anteriores de una columna que Maxinet renombró: la última se llamaba "IdApp" hasta dic-2026. Una hoja que
+# todavía lleva el nombre viejo se acepta y se corrige sola, porque cada corrida reescribe el encabezado.
+ALIAS_ENCABEZADO = {"IdApp": "Folio cargo adic."}
 ANCHO_REPORTE = len(COLUMNAS_REPORTE)                      # 62
 IDX_BOTONES = (0, 1, 2)
 COLUMNAS_CONTACTO = ("Nombre Contacto", "Tel. Contacto", "Cel. Contacto", "Correo")
@@ -83,7 +86,7 @@ ENCABEZADO = [COLUMNAS_REPORTE[i] for i in IDX_SALIDA]    # las 55 columnas de l
 FECHAS = {n for n in ENCABEZADO if n.startswith("Fecha ") or n in ("PUDate", "ReturnDate")}
 HORAS = {n for n in ENCABEZADO if n.startswith("Hora ")}
 NUMEROS = {"Id", "Km.Actual", "Dias Cte. Entr. Taller", "Dias Taller", "Costo Total", "Monto cliente",
-           "Costo Real", "CANTIDAD LLANTAS", "IdApp"}
+           "Costo Real", "CANTIDAD LLANTAS"}                  # "Folio cargo adic." es un folio: se conserva como texto
 COSTOS = ("Costo Total", "Monto cliente", "Costo Real")
 
 COL_ID = ENCABEZADO.index("Id")
@@ -339,7 +342,8 @@ def _formatos(hoja, filas_hoja: int) -> list:
 def refrescar(hoja, libro, nombre: str, filas: list[list], desde: str, hasta: str) -> dict:
     """Reescribe la pestaña con las órdenes de Maxinet. `hoja` es None si todavía no existe."""
     encabezado, viejas = _leer_hoja(hoja)
-    if encabezado and [str(h).strip() for h in encabezado[:len(ENCABEZADO)]] != ENCABEZADO:
+    actual = [ALIAS_ENCABEZADO.get(str(h).strip(), str(h).strip()) for h in encabezado[:len(ENCABEZADO)]]
+    if actual != [] and actual != ENCABEZADO:
         raise RuntimeError(
             f"La pestaña {nombre} tiene un encabezado distinto al esperado (alguien movió o cambió columnas); "
             f"no se escribió nada. Revisar la hoja o ajustar COLUMNAS_REPORTE.")

@@ -115,8 +115,11 @@ COLUMNAS_REPORTE = [
     "Cobro cliente", "Monto cliente", "Costo Real", "Comentarios Cliente", "Diagnóstico",
     "Se ha realizado la afinación de esta unidad?", "CANTIDAD LLANTAS", "Responsable Alta",
     "Nombre Contacto", "Tel. Contacto", "Cel. Contacto", "Correo",
-    "PUDate", "ReturnDate", "Asesor", "Origen", "IdApp",
+    "PUDate", "ReturnDate", "Asesor", "Origen", "Folio cargo adic.",
 ]
+# Nombres anteriores de una columna que Maxinet renombró: la última se llamaba "IdApp" hasta dic-2026. Una hoja que
+# todavía lleva el nombre viejo se acepta y su encabezado se corrige en la siguiente escritura.
+ALIAS_ENCABEZADO = {"IdApp": "Folio cargo adic."}
 ANCHO_REPORTE = len(COLUMNAS_REPORTE)                      # 62
 IDX_BOTONES = (0, 1, 2)
 IDX_SALIDA = [i for i in range(ANCHO_REPORTE) if i not in IDX_BOTONES]
@@ -125,7 +128,7 @@ ENCABEZADO = [COLUMNAS_REPORTE[i] for i in IDX_SALIDA]    # las 59 columnas de l
 FECHAS = {n for n in ENCABEZADO if n.startswith("Fecha ") or n in ("PUDate", "ReturnDate")}
 HORAS = {n for n in ENCABEZADO if n.startswith("Hora ")}
 NUMEROS = {"Id", "Km.Actual", "Dias Cte. Entr. Taller", "Dias Taller", "Costo Total", "Monto cliente",
-           "Costo Real", "CANTIDAD LLANTAS", "IdApp"}
+           "Costo Real", "CANTIDAD LLANTAS"}   # "Folio cargo adic." es un folio: texto
 COSTOS = ("Costo Total", "Monto cliente", "Costo Real")
 TELEFONOS = {"Tel. Contacto", "Cel. Contacto"}
 MULTILINEA = {"Diagnóstico", "Comentarios Cliente"}          # los únicos textos con saltos de línea; el resto va en una línea
@@ -392,7 +395,7 @@ def leer_hoja(hoja):
     todo = hoja.get(f"A1:{ULT_COL}", value_render_option="UNFORMATTED_VALUE")
     if not todo:
         return {}, 1, True
-    encabezado = [str(h).strip() for h in todo[0]][:len(ENCABEZADO)]
+    encabezado = [ALIAS_ENCABEZADO.get(str(h).strip(), str(h).strip()) for h in todo[0]][:len(ENCABEZADO)]
     if encabezado != ENCABEZADO:
         distintas = [i + 1 for i in range(len(ENCABEZADO)) if (encabezado[i] if i < len(encabezado) else None) != ENCABEZADO[i]]
         raise RuntimeError(
@@ -512,8 +515,7 @@ def escribir(hoja, libro, existentes: dict, ultima: int, vacia: bool, plan: dict
     if ultima + len(altas) > hoja.row_count:
         hoja.add_rows(ultima + len(altas) - hoja.row_count + 200)
     datos = []
-    if vacia:
-        datos.append({"range": f"A1:{ULT_COL}1", "values": [ENCABEZADO]})
+    datos.append({"range": f"A1:{ULT_COL}1", "values": [ENCABEZADO]})   # idempotente: también corrige un nombre renombrado
     datos += [{"range": f"A{n}:{ULT_COL}{n}", "values": [fila]} for n, fila in cambios]
     for k in range(0, len(altas), TROZO_FILAS):
         bloque = altas[k:k + TROZO_FILAS]

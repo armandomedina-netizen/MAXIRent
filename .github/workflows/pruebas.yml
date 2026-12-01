@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        proyecto: [maxinet-sync, TableroSAC, maxinet-entregas-cp, tablero-cp-cierre-diario, guardia-actualizacion, maxinet-mtto-ordenes, maxinet-mtto-taller, maxinet-mkt-leads-cp, maxinet-bitacora-cp, maxinet-expedientes-lp, maxinet-seminuevos-lp, maxinet-balance, maxinet-encuestas-cp, maxinet-frecuentes-activos-cp, _comun, "MKT Monday"]
+        proyecto: [maxinet-sync, TableroSAC, maxinet-entregas-cp, tablero-cp-cierre-diario, guardia-actualizacion, maxinet-mtto-ordenes, maxinet-mtto-taller, maxinet-mkt-leads-cp, maxinet-rentas-2-3-cp, maxinet-clientes-abandono-cp, maxinet-bitacora-cp, maxinet-expedientes-lp, maxinet-flota-ultima-renta, maxinet-mtto-proyector, maxinet-unidades-venta, maxinet-seminuevos-lp, maxinet-balance, maxinet-encuestas-cp, maxinet-frecuentes-activos-cp, _comun, "MKT Monday"]
     defaults:
       run:
         working-directory: automations/${{ matrix.proyecto }}
@@ -39,3 +39,18 @@ jobs:
 
       - name: Pruebas
         run: python -m pytest tests -q
+
+  ficha-preliminar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Receptor de la ficha preliminar (servicios de Google simulados)
+        run: node automations/ficha-preliminar-renta/apps-script/test/flujo.test.cjs
+      - name: Ficha preliminar - validación del formulario
+        run: node automations/ficha-preliminar-renta/apps-script/test/validacion.test.cjs
