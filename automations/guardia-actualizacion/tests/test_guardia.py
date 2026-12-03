@@ -348,3 +348,43 @@ def test_errores_avisa_si_una_pestana_ya_no_se_encuentra(monkeypatch):
     monkeypatch.setenv("GOOGLE_CREDS_PATH", "x"); monkeypatch.setenv("SPREADSHEET_ID_TABLERO_CP", "y")
     r = g.contar_errores_tablero()
     assert len(r) == len(g.PESTANAS_SIN_ERRORES) and all("renombraron" in v for v in r.values())
+
+
+# ---------------------------------------------------------------- presupuesto de tiempo (2-dic: la guardia se atoró 45 min)
+def test_la_corrida_en_seco_no_pasa_del_tiempo_que_queda(monkeypatch):
+    vistos = []
+
+    class R:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(g.subprocess, "run", lambda *a, **k: vistos.append(k["timeout"]) or R())
+    monkeypatch.setattr(g, "tiempo_restante", lambda: 120.0)
+    assert g.ejecutar_en_seco(g.REVISIONES[0])[0] == 0
+    assert vistos == [120.0]                                   # el tope del paso (900 s) se recorta a lo que queda
+
+
+def test_sin_tiempo_en_el_presupuesto_no_se_corre_nada_y_queda_no_verificado(monkeypatch):
+    monkeypatch.setattr(g, "tiempo_restante", lambda: 0.0)
+    monkeypatch.setattr(g.subprocess, "run", lambda *a, **k: pytest.fail("no debía ejecutar nada"))
+    assert g.ejecutar_en_seco(g.REVISIONES[0]) == (124, "")
+    r = g.revisar(g.REVISIONES[0])
+    assert r.estado == "no verificado" and "124" in r.detalle
+
+
+def test_sin_tiempo_el_relanzado_no_espera(monkeypatch):
+    class Resp:
+        status_code = 204
+
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.delenv("SIN_RELANZAR", raising=False)
+    monkeypatch.setattr(g.requests, "post", lambda *a, **k: Resp())
+    monkeypatch.setattr(g.requests, "get", lambda *a, **k: pytest.fail("no debía sondear"))
+    monkeypatch.setattr(g, "tiempo_restante", lambda: 0.0)
+    assert g.relanzar_workflow("x.yml") == "timeout"
+
+
+def test_cada_paso_deja_su_duracion_en_el_log(caplog):
+    caplog.set_level("INFO")
+    out = g.medido("Prueba", lambda: g.Resultado("Prueba", "ok"))
+    assert [r.estado for r in out] == ["ok"] and "Paso Prueba: ok" in caplog.text

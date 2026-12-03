@@ -45,6 +45,11 @@ ZONA = ZoneInfo("America/Mexico_City")
 TIMEOUT_SECO = 900
 ESPERA_MAX_RELANZAR = 900
 SONDEO_SEG = 15
+# La corrida entera tiene un presupuesto de tiempo menor al timeout del workflow (45 min): cada paso recibe sólo lo que
+# queda, y lo que no alcance se reporta como "no verificado" en el resumen. Así una guardia lenta (cuota de Google Sheets,
+# Maxinet lento) termina con su informe en vez de que GitHub la cancele sin decir nada (2-dic: 45 min y 1 sola línea de log).
+PRESUPUESTO_TOTAL_SEG = 38 * 60
+_INICIO = time.monotonic()
 # Nuvia renombra pestañas de nuestro Tablero: se acepta el nombre de siempre o el que ya se le conoce
 ALIAS_PESTANAS = {"UNIDADES CP": ("REPORTE FLOTA CP",), "DETALLE": ("GRAFICOS",)}
 # Pestañas de las que dependen nuestras automatizaciones: si ya no existen o traen celdas con error, la guardia falla
@@ -142,13 +147,24 @@ class Resultado:
 
 
 # ---------------------------------------------------------------- ejecución real
+def tiempo_restante() -> float:
+    """Segundos que le quedan a la guardia de su presupuesto total."""
+    return PRESUPUESTO_TOTAL_SEG - (time.monotonic() - _INICIO)
+
+
 def ejecutar_en_seco(rev: Revision) -> tuple:
-    """(código, salida) de la corrida en seco de la automatización; no escribe en ninguna hoja."""
+    """(código, salida) de la corrida en seco de la automatización; no escribe en ninguna hoja. El código 124 es que
+    se acabó el tiempo (el del paso o el presupuesto total de la guardia)."""
+    limite = min(TIMEOUT_SECO, tiempo_restante())
+    if limite <= 0:
+        log.warning("%s: sin tiempo en el presupuesto de la guardia; no se revisa", rev.nombre)
+        return 124, ""
     try:
         r = subprocess.run([sys.executable, rev.script], cwd=RAIZ / rev.directorio, capture_output=True, text=True,
-                           env={**os.environ, "DRY_RUN": "1"}, timeout=TIMEOUT_SECO)
+                           env={**os.environ, "DRY_RUN": "1"}, timeout=limite)
         return r.returncode, r.stdout + r.stderr
     except subprocess.TimeoutExpired:
+        log.warning("%s: la corrida en seco no terminó en %.0f s", rev.nombre, limite)
         return 124, ""
 
 
@@ -163,7 +179,7 @@ def relanzar_workflow(archivo: str) -> str:
                       json={"ref": os.environ.get("GITHUB_REF_NAME") or "main"}, timeout=60)
     if r.status_code != 204:
         return f"no se pudo lanzar (HTTP {r.status_code})"
-    limite = time.time() + ESPERA_MAX_RELANZAR
+    limite = time.time() + min(ESPERA_MAX_RELANZAR, max(tiempo_restante(), 0))
     while time.time() < limite:
         time.sleep(SONDEO_SEG)
         runs = requests.get(f"https://api.github.com/repos/{repo}/actions/workflows/{archivo}/runs",
@@ -182,6 +198,7 @@ def con_reintentos(fn, *args, **kwargs):
             return fn(*args, **kwargs)
         except gspread.exceptions.APIError as e:
             if getattr(e.response, "status_code", 0) in (429, 500, 502, 503) and n < 5:
+                log.warning("Google Sheets respondió %s; reintento %d de 5 en %d s", e.response.status_code, n + 1, 20 * (n + 1))
                 time.sleep(20 * (n + 1))
                 continue
             raise
@@ -277,10 +294,25 @@ def resumen(resultados: list) -> str:
     return "\n".join(f"{marcas[r.estado]} {r.nombre}" + (f" — {r.detalle}" if r.detalle else "") for r in resultados)
 
 
+def medido(nombre: str, fn, *args):
+    """Corre un paso de la guardia y registra cuánto tardó y cómo terminó: sin esto una guardia lenta sólo deja la primera
+    línea del log."""
+    t0 = time.monotonic()
+    out = fn(*args)
+    lista = out if isinstance(out, list) else [out]
+    log.info("Paso %s: %s (%.0f s; quedan %.0f s del presupuesto)", nombre, ", ".join(r.estado for r in lista),
+             time.monotonic() - t0, max(tiempo_restante(), 0))
+    return lista
+
+
 def main() -> int:
     ayer = dt.datetime.now(ZONA).date() - dt.timedelta(days=1)
     log.info("Guardia de actualización: se espera información hasta el %s", ayer)
-    resultados = [revisar(r) for r in REVISIONES] + revisar_tablero(ayer) + [revisar_errores()]
+    resultados = []
+    for r in REVISIONES:
+        resultados += medido(r.nombre, revisar, r)
+    resultados += medido("Tablero", revisar_tablero, ayer)
+    resultados += medido("Errores en el Tablero", revisar_errores)
     texto = resumen(resultados)
     log.info("Resultado:\n%s", texto)
     ruta = os.environ.get("GITHUB_STEP_SUMMARY")
