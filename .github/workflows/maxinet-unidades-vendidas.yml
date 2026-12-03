@@ -1,0 +1,63 @@
+name: Maxinet Unidades Vendidas Sync
+
+on:
+  schedule:
+    # Respaldo: 9:25 y 11:25 hora Ciudad de México (UTC-6). El disparo puntual es el workflow_dispatch que lanza el
+    # Apps Script Vigilante_Maxinet a las 8:25. Las corridas repetidas no duplican: la hoja se actualiza por Id.
+    - cron: "25 15,17 * * *"
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Carga manual: fecha de venta inicial (yyyy-mm-dd). Vacío = mes corriente."
+        required: false
+        default: ""
+      hasta:
+        description: "Carga manual: fecha de venta final (yyyy-mm-dd). Vacío = hoy."
+        required: false
+        default: ""
+      dry_run:
+        description: "1 = sólo reporta lo que haría, sin escribir."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maxinet-unidades-vendidas
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: automations/maxinet-unidades-venta
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Escribir credenciales de Google a archivo temporal
+        run: echo "$GOOGLE_CREDS_JSON" > google-creds.json
+        env:
+          GOOGLE_CREDS_JSON: ${{ secrets.GOOGLE_CREDS_JSON }}
+
+      - name: Ejecutar sincronización
+        env:
+          MAXINET_BASE_URL: ${{ secrets.MAXINET_BASE_URL }}
+          MAXINET_USER: ${{ secrets.MAXINET_USER }}
+          MAXINET_PASS: ${{ secrets.MAXINET_PASS }}
+          GOOGLE_CREDS_PATH: ${{ github.workspace }}/automations/maxinet-unidades-venta/google-creds.json
+          SPREADSHEET_ID_UNIDADES_VENDIDAS: ${{ secrets.SPREADSHEET_ID_UNIDADES_VENDIDAS }}
+          WORKSHEET_UNIDADES_VENDIDAS: ${{ vars.WORKSHEET_UNIDADES_VENDIDAS }}
+          DESDE: ${{ inputs.desde }}
+          HASTA: ${{ inputs.hasta }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: python maxinet_unidades_vendidas.py
