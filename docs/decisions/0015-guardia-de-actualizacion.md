@@ -41,3 +41,12 @@ Cubre la familia de CP y el cierre del Tablero. No cubre todavía Tablero LP, BA
 - Se agregan las revisiones de `MKT Leads` y `Bitácora CP` (ADR 0019 y 0020): corre su `DRY_RUN`, suma las filas que el bloque del mes tendría de más (línea `Bloque desde ... nuevas N`, la suma de los dos meses los primeros 3 días) y, si faltan, relanza su workflow. El workflow de la guardia recibe `WORKSHEET_MKT_NAME` y `WORKSHEET_BITACORA_NAME`.
 - Probada contra datos reales el 2026-10-30 con `SIN_RELANZAR=1`: las nueve revisiones en OK.
 
+
+## Actualización 2026-12-03: presupuesto de tiempo y duración por paso
+
+El 2-dic la corrida de las 10:32 escribió su primera línea de log y nada más durante 45 minutos, hasta que GitHub la canceló por el `timeout-minutes` del workflow, sin resumen. No hubo un bloqueo: los relanzamientos que hizo la propia guardia (Encuestas a las 10:47, Entregas a las 11:03) muestran que avanzaba, pero cada corrida en seco tardaba varios minutos (cada una con tope de 15 min y 15 min más de espera por relanzado) y la suma pasó de 45. La causa más probable es la lentitud acumulada de Google Sheets (cuota de lectura compartida con las corridas horarias que coinciden a esa hora: backoff de 20, 40, 60... segundos ante cada 429) o de Maxinet; el log no permite distinguirlo porque la salida de cada corrida en seco sólo se imprime al final.
+
+Cambios:
+- **Presupuesto total de 38 minutos** (`PRESUPUESTO_TOTAL_SEG`), menor al timeout del workflow (45): cada corrida en seco y cada espera de relanzado reciben como máximo lo que queda. Lo que no alcance se informa como `NO VERIFICADO` (código 124) en el resumen y la guardia termina con código 1 y su informe en vez de morir cancelada.
+- **Duración por paso en el log** (`Paso <nombre>: <estado> (<s> s; quedan <s> s del presupuesto)`) y aviso en el log de cada reintento por 429 de Sheets. La próxima vez que se tarde se sabrá en qué paso.
+- Sin cambios en qué se revisa ni en cuándo se relanza.
