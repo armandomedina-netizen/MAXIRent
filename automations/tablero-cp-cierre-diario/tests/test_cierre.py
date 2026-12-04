@@ -285,3 +285,30 @@ def test_guardar_gid_actualiza_la_fila_existente_y_no_escribe_en_seco():
     assert oculta.filas[1] == ["gid", "UNIDADES CP", "5"] and len(oculta.filas) == 2
     c.Fotos(libro, escribir=False).guardar_gid("OTRA", 7)
     assert len(oculta.filas) == 2
+
+
+# ---------------------------------------------------------------- hojas más anchas que la columna ZZ
+def test_leer_estado_encuentra_las_fechas_pasada_la_columna_702():
+    """3-dic-2026: REPORTE FLOTA CP y UTILIZACION POR GRUPO llegaron a la columna AAA (703) y la lectura fija A2:ZZ2 dejó de
+    ver la fecha del día ('la fecha no está en la fila 2'). La lectura llega hasta el ancho real de la hoja."""
+    primera = 703                                           # AAA
+    fechas = {primera + i: d for i, d in enumerate((D20, D21, D22, D23))}
+    ancho = primera + 5
+    formulas = [[""] * ancho for _ in range(9)]
+    valores = [[""] * ancho for _ in range(9)]
+    for col, d in fechas.items():
+        formulas[1][col - 1] = valores[1][col - 1] = SERIE[d]
+        formulas[3][col - 1] = CF.format(col=c.letras(col))
+    ws = HojaFalsa(formulas, valores, nombre="REPORTE FLOTA CP", row_count=9, id=5)
+    assert c.letras(primera) == "AAA"
+    columnas, leidas, ultima = c._leer_estado(ws, D22)
+    assert primera + 2 in columnas and leidas[primera + 2] == D22
+    assert leidas == {col: d for col, d in fechas.items() if d <= D22}          # la ventana: del 20 al 22, sin el 23
+    assert ultima == 4                                      # la fila 4 trae fórmulas vivas
+
+
+def test_leer_estado_sigue_funcionando_en_hojas_angostas():
+    cols, fechas = estado(D21)
+    ws = hoja_desde(cols, {})
+    columnas, leidas, _ = c._leer_estado(ws, D21)
+    assert leidas[3] == D21 and 3 in columnas

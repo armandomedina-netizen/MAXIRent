@@ -22,6 +22,11 @@ class HojaFalsa:
     def __init__(self, formulas, valores, nombre="HOJA", row_count=1000, id=1):
         self.formulas, self.valores, self.title, self.row_count, self.id = formulas, valores, nombre, row_count, id
 
+    @property
+    def col_count(self):
+        """Ancho de la hoja: el de su fila más ancha (como el de una hoja real recién llena)."""
+        return max([len(f) for f in self.formulas + self.valores] + [1])
+
     def get(self, rango, value_render_option="FORMATTED_VALUE"):
         c1, r1, c2, r2 = _a1(rango)
         fuente = self.formulas if value_render_option == "FORMULA" else self.valores
