@@ -378,7 +378,8 @@ def resolver_pestana(libro, fotos: Fotos, logico: str):
 
 # ---------------------------------------------------------------- lectura y ejecución por pestaña
 def _leer_estado(ws, fecha_datos):
-    fila2 = reintentar(ws.get, f"A{FILA_FECHAS}:ZZ{FILA_FECHAS}", value_render_option="UNFORMATTED_VALUE")
+    # Hasta el ancho real de la hoja: las pestañas llevan una columna por día y pasaron de la columna ZZ (la 702) el 3-dic-2026
+    fila2 = reintentar(ws.get, f"A{FILA_FECHAS}:{letras(max(ws.col_count, 1))}{FILA_FECHAS}", value_render_option="UNFORMATTED_VALUE")
     fila2 = fila2[0] if fila2 else []
     series = {i + 1: v for i, v in enumerate(fila2) if isinstance(v, (int, float)) and not isinstance(v, bool)}
     serie_dia = a_serie(fecha_datos)
