@@ -24,6 +24,11 @@ cada corrida reescribe el mes completo, esos cambios llegan a la pestaña aunque
 después del servicio. Además se valida el resultado: si una fila tiene Justificación retraso pero no quedó en EN
 TIEMPO/verde o le falta el motivo, el responsable o la fecha (o al revés), la corrida lo avisa en el log con conteos.
 
+Meses cerrados (ADR 0038): Maxinet sigue cambiando un mes después de cerrado (justificaciones tardías y servicios
+registrados con retraso), así que además del mes corriente cada corrida vuelve a descargar los últimos MESES_CERRADOS
+meses (2 por defecto) y reemplaza su pestaña "BITACORA CP <MES> <AÑO>" (p. ej. "BITACORA CP NOVIEMBRE 2026") si existe.
+Si no existe se avisa y se omite: no se crean pestañas. La descarga se repite con sesión nueva si Maxinet corta la conexión.
+
 Las columnas AM:AP (AÑO, MES, Asesor móvil, PERIODO) son fórmulas: se escriben para las filas del mes, con las mismas
 de la copia de Nuvia, y nunca se borran. La fila 1 se verifica contra las 42 columnas esperadas; si no coincide, la
 corrida se detiene sin escribir.
@@ -138,6 +143,11 @@ ULTIMA_COL = gspread.utils.rowcol_to_a1(1, len(ENCABEZADOS)).rstrip("1")        
 ZONA = ZoneInfo("America/Mexico_City")
 TIMEOUT_SEG = 900                      # el mes completo tarda ~1 minuto
 REINTENTOS = 3
+REINTENTOS_DESCARGA = 3                # el reporte tarda ~1 min; si Maxinet corta la conexión se pide de nuevo
+ESPERA_DESCARGA_SEG = 30
+MESES_CERRADOS_DEFECTO = 2             # meses anteriores que se siguen refrescando (MESES_CERRADOS=0 los desactiva)
+MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE",
+         "NOVIEMBRE", "DICIEMBRE"]
 FILAS_POR_ESCRITURA = 800
 BASE_SERIAL = dt.date(1899, 12, 30)
 FECHA_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
@@ -192,11 +202,26 @@ def rango_del_mes() -> tuple[str, str]:
     return desde, hasta
 
 
-def descargar_bitacora(desde: str, hasta: str) -> list[list]:
+def _pedir_bitacora(desde: str, hasta: str) -> requests.Response:
+    """Login + POST del reporte. Si Maxinet corta la conexión (el 5-dic-2026 respondió 'Connection reset by peer' y la
+    corrida del día se perdió) se vuelve a empezar, con sesión nueva: es una lectura y repetirla no duplica nada. Un
+    timeout de lectura no se reintenta: ya esperó TIMEOUT_SEG y repetirlo agotaría el tiempo del workflow."""
     base_url = os.environ["MAXINET_BASE_URL"].rstrip("/")
-    session = login_maxinet()
-    resp = session.post(f"{base_url}/{ENDPOINT}", data={"Desde": desde, "Hasta": hasta, "Sucursal": ""}, timeout=TIMEOUT_SEG)
-    cuerpo = _parse_json_bom(resp)
+    for intento in range(1, REINTENTOS_DESCARGA + 1):
+        try:
+            session = login_maxinet()
+            return session.post(f"{base_url}/{ENDPOINT}", data={"Desde": desde, "Hasta": hasta, "Sucursal": ""}, timeout=TIMEOUT_SEG)
+        except requests.ConnectionError as e:
+            if intento == REINTENTOS_DESCARGA:
+                raise
+            espera = ESPERA_DESCARGA_SEG * intento
+            log.warning("Maxinet cortó la conexión (%s); reintento %d de %d en %d s",
+                        type(e).__name__, intento, REINTENTOS_DESCARGA - 1, espera)
+            time.sleep(espera)
+
+
+def descargar_bitacora(desde: str, hasta: str) -> list[list]:
+    cuerpo = _parse_json_bom(_pedir_bitacora(desde, hasta))
     if not isinstance(cuerpo, dict) or not isinstance(cuerpo.get("data"), list):
         raise RuntimeError("Maxinet no devolvió la lista 'data' esperada en la bitácora. No se escribió nada en el Sheet.")
     filas = normalizar_filas(cuerpo["data"])
@@ -300,10 +325,14 @@ def resolver_pestana(libro, referencia: str):
             f"{referencia} (el libro tiene {len(libro.worksheets())} pestañas; si la renombraron, usa su gid en el secret)") from None
 
 
-def conectar_sheet():
+def abrir_libro():
     creds = service_account.Credentials.from_service_account_file(
         os.environ["GOOGLE_CREDS_PATH"], scopes=["https://www.googleapis.com/auth/spreadsheets"])
-    sh = gspread.authorize(creds).open_by_key(os.environ["SPREADSHEET_ID_TABLERO_CP"])
+    return gspread.authorize(creds).open_by_key(os.environ["SPREADSHEET_ID_TABLERO_CP"])
+
+
+def conectar_sheet():
+    sh = abrir_libro()
     nombre = (os.environ.get("WORKSHEET_BITACORA_NAME") or "").strip().strip("\"'").strip() or PESTANA_POR_DEFECTO
     return resolver_pestana(sh, nombre)
 
@@ -428,6 +457,75 @@ def validar_orden(worksheet, inicio: int, cantidad: int):
     log.info("Validación OK: %d filas del bloque con Fecha Prom. en orden", cantidad)
 
 
+def nombre_pestana_mes(anio: int, mes: int) -> str:
+    """Pestaña de un mes cerrado: 'BITACORA CP NOVIEMBRE 2026'."""
+    return f"BITACORA CP {MESES[mes - 1]} {anio}"
+
+
+def meses_anteriores(hasta: str, cuantos: int) -> list[tuple[int, int]]:
+    """Los `cuantos` meses anteriores al de `hasta` (año, mes), del más reciente al más antiguo."""
+    d = dt.date.fromisoformat(hasta)
+    anio, mes = d.year, d.month
+    out = []
+    for _ in range(cuantos):
+        mes -= 1
+        if mes == 0:
+            anio, mes = anio - 1, 12
+        out.append((anio, mes))
+    return out
+
+
+def rango_de_mes(anio: int, mes: int) -> tuple[str, str]:
+    primero = dt.date(anio, mes, 1)
+    siguiente = dt.date(anio + (mes == 12), mes % 12 + 1, 1)
+    return primero.isoformat(), (siguiente - dt.timedelta(days=1)).isoformat()
+
+
+def _meses_cerrados_configurados() -> int:
+    bruto = (os.environ.get("MESES_CERRADOS") or "").strip()
+    if not bruto:
+        return MESES_CERRADOS_DEFECTO
+    if not bruto.isdigit():
+        raise RuntimeError("MESES_CERRADOS debe ser un número entero (0 desactiva el refresco de meses cerrados).")
+    return int(bruto)
+
+
+def refrescar_meses_cerrados(hasta: str) -> list[str]:
+    """Maxinet sigue corrigiendo un mes después de cerrado: se capturan justificaciones tarde (el semáforo del servicio
+    pasa a verde) y entran servicios registrados con retraso. El 7-dic-2026 la pestaña de noviembre, cargada el 1-dic,
+    tenía 955 servicios y 21 justificaciones contra 961 y 54 de Maxinet. Por eso, en cada corrida se vuelve a descargar
+    cada uno de los últimos MESES_CERRADOS meses y se reemplaza el contenido de su pestaña 'BITACORA CP <MES> <AÑO>',
+    si existe. Una pestaña que no existe se omite con un aviso (no se crea ninguna). Con FECHA_DESDE/FECHA_HASTA
+    (corridas manuales) no se toca ningún mes cerrado. Devuelve los nombres de las pestañas que fallaron."""
+    if os.environ.get("FECHA_DESDE") or os.environ.get("FECHA_HASTA"):
+        return []
+    cuantos = _meses_cerrados_configurados()
+    if not cuantos:
+        return []
+    libro = abrir_libro()
+    fallos = []
+    for anio, mes in meses_anteriores(hasta, cuantos):
+        nombre = nombre_pestana_mes(anio, mes)
+        try:
+            hoja = libro.worksheet(nombre)
+        except gspread.exceptions.WorksheetNotFound:
+            log.warning("No existe la pestaña '%s': el mes %04d-%02d no se refresca. Para mantenerlo al día, crea la "
+                        "pestaña duplicando la del mes corriente.", nombre, anio, mes)
+            continue
+        try:
+            desde_m, hasta_m = rango_de_mes(anio, mes)
+            filas = descargar_bitacora(desde_m, hasta_m)
+            revisar_justificaciones(filas)
+            r = reemplazar_mes(hoja, filas, desde_m)
+            if not os.environ.get("DRY_RUN"):
+                validar_orden(hoja, r["inicio"], r["despues"])
+            log.info("Mes cerrado '%s' al día: %d servicios (antes %d)", nombre, r["despues"], r["antes"])
+        except Exception:
+            log.exception("No se pudo refrescar la pestaña '%s'", nombre)
+            fallos.append(nombre)
+    return fallos
+
+
 def main():
     try:
         desde, hasta = rango_del_mes()
@@ -438,6 +536,9 @@ def main():
         if not os.environ.get("DRY_RUN"):
             validar_orden(worksheet, r["inicio"], r["despues"])
         log.info("Automatización completada con éxito (bloque de %d servicios desde %s)", r["despues"], desde)
+        fallos = refrescar_meses_cerrados(hasta)
+        if fallos:
+            raise RuntimeError(f"El mes corriente quedó al día, pero fallaron {len(fallos)} mes(es) cerrado(s): {', '.join(fallos)}")
     except Exception:
         log.exception("Error en la automatización de la Bitácora CP")
         sys.exit(1)
