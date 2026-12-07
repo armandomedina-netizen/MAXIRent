@@ -219,33 +219,6 @@ BALANCE_RESALTADO = {
     "format": {"backgroundColor": {"red": 1, "green": 0.7529412}, "textFormat": {"bold": True}},
 }
 
-# PRONÓSTICO ENTREGAS: A1, F1, A3 y F3 como en el archivo de Nuvia, salvo la
-# fecha de A3 y F3. C1 y H1 suman hasta la fila 1000, como dicen los textos de
-# A1 y F1 (en su archivo sólo suman C3:C9 y H3:H35). A3 y F3 se derraman hacia
-# abajo: nada se escribe debajo de ellas.
-# Fecha del movimiento: Fecha Ent. (Q) y, si viene vacía, Fecha Rec. (R). Maxinet
-# llena una u otra según el mes y mientras la solicitud espera proveedor sólo
-# trae una; filtrar sólo por R perdía entregas y recolecciones por programar.
-_FILTRO_PRONOSTICO = (
-    "=IFERROR(LET(f,ARRAYFORMULA(IF('SOLICITUDES ENTREGAS / RECOLECCIONES'!Q2:Q<>\"\","
-    "'SOLICITUDES ENTREGAS / RECOLECCIONES'!Q2:Q,'SOLICITUDES ENTREGAS / RECOLECCIONES'!R2:R)),"
-    "QUERY(FILTER({{'SOLICITUDES ENTREGAS / RECOLECCIONES'!K2:K,'SOLICITUDES ENTREGAS / RECOLECCIONES'!L2:L,f}}, "
-    "TRIM(UPPER('SOLICITUDES ENTREGAS / RECOLECCIONES'!E2:E))=\"{tipo}\", "
-    "TRIM(UPPER('SOLICITUDES ENTREGAS / RECOLECCIONES'!H2:H))<>\"TRASLADO CANCELADO\", "
-    "f<>\"\", f>=TODAY(), f<=TODAY()+7), "
-    "\"select Col1, Col2, count(Col1), Col3 group by Col1, Col2, Col3 order by Col3, Col1 label count(Col1) ''\", 0)),"
-    "\"Sin movimientos\")"
-)
-PRONOSTICO_CELDAS = {
-    "A1": '="ENTREGAS: "&SUM(C3:C)&" placas en próximos 7 días"',
-    "C1": "=SUM(C3:C1000)",
-    "F1": '="RECOLECCIONES: "&SUM(H3:H)&" placas en próximos 7 días"',
-    "H1": "=SUM(H3:H1000)",
-    "A3": _FILTRO_PRONOSTICO.format(tipo="ENTREGA (NUEVO)"),
-    "F3": _FILTRO_PRONOSTICO.format(tipo="RECOLECCION"),
-}
-PRONOSTICO_ENCABEZADO = ["CLIENTE", "GRUPO", "PLACAS", "FECHA", "", "CLIENTE", "GRUPO", "PLACAS", "FECHA"]
-
 
 def _hoy_cdmx() -> date:
     return datetime.now(ZONA_CDMX).date()
@@ -766,71 +739,6 @@ def asegurar_resaltado_balance(libro) -> None:
         log.warning("BALANCE: no se pudo ajustar el formato condicional (%s)", type(e).__name__)
 
 
-def _formato_pronostico(hoja) -> list:
-    """Formato del archivo de Nuvia: títulos en verde (entregas) y naranja
-    (recolecciones), encabezados en negrita, PLACAS centrado y FECHA como
-    fecha. Sólo se aplica al crear la pestaña."""
-    def rango(f0, f1, c0, c1):
-        return {"sheetId": hoja.id, "startRowIndex": f0, "endRowIndex": f1, "startColumnIndex": c0, "endColumnIndex": c1}
-
-    def celda(r, formato, campos):
-        return {"repeatCell": {"range": r, "cell": {"userEnteredFormat": formato}, "fields": f"userEnteredFormat({campos})"}}
-
-    verde = {"red": 0.20392157, "green": 0.65882355, "blue": 0.3254902}
-    naranja = {"red": 1, "green": 0.42745098, "blue": 0.003921569}
-    numero = {"numberFormat": {"type": "NUMBER", "pattern": "0"}, "horizontalAlignment": "CENTER"}
-    fecha = {"numberFormat": {"type": "DATE", "pattern": "yyyy-mm-dd"}}
-    peticiones = [
-        celda(rango(0, 1, 0, 4), {"backgroundColor": verde, "textFormat": {"bold": True}}, "backgroundColor,textFormat"),
-        celda(rango(0, 1, 5, 12), {"backgroundColor": naranja, "textFormat": {"bold": True}}, "backgroundColor,textFormat"),
-        celda(rango(0, 1, 2, 4), {"horizontalAlignment": "CENTER"}, "horizontalAlignment"),
-        celda(rango(0, 1, 7, 8), {"horizontalAlignment": "CENTER"}, "horizontalAlignment"),
-        celda(rango(1, 2, 0, 12), {"textFormat": {"bold": True}}, "textFormat"),
-        celda(rango(1, 2, 3, 4), {"horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP"},
-              "horizontalAlignment,verticalAlignment,wrapStrategy"),
-        celda(rango(2, 1000, 2, 3), numero, "numberFormat,horizontalAlignment"),
-        celda(rango(2, 1000, 7, 8), numero, "numberFormat,horizontalAlignment"),
-        celda(rango(2, 1000, 3, 4), {**fecha, "horizontalAlignment": "CENTER"}, "numberFormat,horizontalAlignment"),
-        celda(rango(2, 1000, 8, 12), fecha, "numberFormat"),
-    ]
-    for col, ancho in enumerate([340, 100, 66, 100, 100, 342, 100, 100, 100, 100, 100, 100]):
-        peticiones.append({"updateDimensionProperties": {
-            "range": {"sheetId": hoja.id, "dimension": "COLUMNS", "startIndex": col, "endIndex": col + 1},
-            "properties": {"pixelSize": ancho}, "fields": "pixelSize"}})
-    return peticiones
-
-
-def asegurar_pronostico(libro) -> None:
-    """Crea PRONÓSTICO ENTREGAS (junto a SOLICITUDES, como en el archivo de
-    Nuvia) si no existe y repone sus fórmulas y encabezados si cambiaron.
-    Nunca escribe dentro del derrame de A3 y F3."""
-    try:
-        try:
-            hoja = libro.worksheet(HOJA_PRONOSTICO)
-            nueva = False
-        except gspread.WorksheetNotFound:
-            indice = next((w.index + 1 for w in libro.worksheets() if w.title == HOJA_REPORTE), None)
-            hoja = libro.add_worksheet(title=HOJA_PRONOSTICO, rows=1000, cols=24, index=indice)
-            nueva = True
-        actuales = hoja.batch_get(["A1:I3"], value_render_option="FORMULA")[0]
-        actuales = [list(f) + [""] * (9 - len(f)) for f in actuales] + [[""] * 9] * (3 - len(actuales))
-        cambios = []
-        for a1, formula in PRONOSTICO_CELDAS.items():
-            fila, col = gspread.utils.a1_to_rowcol(a1)
-            if actuales[fila - 1][col - 1] != formula:
-                cambios.append({"range": a1, "values": [[formula]]})
-        if actuales[1] != PRONOSTICO_ENCABEZADO:
-            cambios.append({"range": "A2:I2", "values": [PRONOSTICO_ENCABEZADO]})
-        if nueva:
-            libro.batch_update({"requests": _formato_pronostico(hoja)})
-        if cambios:
-            hoja.batch_update(cambios, value_input_option="USER_ENTERED")
-            log.info("%s: %s; %d rango(s) de fórmulas o encabezados escritos", HOJA_PRONOSTICO,
-                     "pestaña creada" if nueva else "fórmulas repuestas", len(cambios))
-    except APIError as e:
-        log.warning("%s: no se pudo mantener la pestaña (%s)", HOJA_PRONOSTICO, type(e).__name__)
-
-
 def verificar_errores(libro) -> None:
     errores = {"#REF!", "#VALUE!", "#N/A", "#DIV/0!", "#NAME?", "#NUM!", "#NULL!", "#ERROR!"}
     for nombre in (HOJA_ONHIRE, HOJA_RETORNOS):
@@ -842,7 +750,7 @@ def verificar_errores(libro) -> None:
         resumen = ", ".join(f"{n} {k}" for k, n in sorted(por_tipo.items()))
         log.info("%s: COMPARATIVO (R): %s; %d sin ejecutivo, %d errores en P:S", nombre, resumen or "sin filas", sin_kam, malas)
     # BALANCE (p. ej. un UNIQUE de ejecutivos que ya no cabe en su bloque) y
-    # el derrame del pronóstico.
+    # el derrame del pronóstico, que es de Nuvia: sólo se lee, no se escribe.
     for rango in (f"{HOJA_BALANCE}!A1:AG{BALANCE_FILA_RESUMEN + BALANCE_FILAS_RESUMEN}", f"'{HOJA_PRONOSTICO}'!A1:I1000"):
         try:
             valores = libro.values_get(rango, params={"valueRenderOption": "FORMATTED_VALUE"}).get("values", [])
@@ -851,12 +759,6 @@ def verificar_errores(libro) -> None:
         malas = sum(1 for fila in valores for c in fila if c in errores)
         if malas:
             log.warning("%s: %d celdas con error", rango, malas)
-    try:
-        pron = libro.values_get(f"'{HOJA_PRONOSTICO}'!A1:I1", params={"valueRenderOption": "UNFORMATTED_VALUE"}).get("values", [[]])[0]
-        pron += [""] * (8 - len(pron))
-        log.info("%s: %s placas a entregar y %s a recolectar en los próximos 7 días", HOJA_PRONOSTICO, pron[2], pron[7])
-    except APIError:
-        pass
 
 
 def main():
@@ -886,7 +788,6 @@ def main():
         cargar_entregas_retornos(libro, HOJA_RETORNOS, retornos)
         actualizar_balance(libro, hoy)
         asegurar_resaltado_balance(libro)
-        asegurar_pronostico(libro)
         verificar_errores(libro)
         log.info("BALANCE: actualización completada con éxito")
     except Exception:
