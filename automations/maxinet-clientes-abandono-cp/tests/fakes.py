@@ -25,22 +25,30 @@ def fila_hoja(cliente, registro, **campos):
 
 
 class Libro:
-    def __init__(self):
+    def __init__(self, filtro=None, hoja_id=7):
         self.peticiones = []
+        self.filtro = filtro                                # basicFilter de la hoja (None = sin filtro)
+        self.hoja_id = hoja_id
 
     def batch_update(self, cuerpo):
         self.peticiones.extend(cuerpo["requests"])
+
+    def fetch_sheet_metadata(self, params=None):
+        hoja = {"properties": {"sheetId": self.hoja_id}}
+        if self.filtro is not None:
+            hoja["basicFilter"] = self.filtro
+        return {"sheets": [hoja]}
 
 
 class HojaFalsa:
     """Hoja con 18 columnas (fila 1 = encabezados) que soporta lo que usa el script."""
 
-    def __init__(self, filas=(), encabezados=None):
+    def __init__(self, filas=(), encabezados=None, filtro=None):
         self.encabezados = list(encabezados if encabezados is not None else m.COLUMNAS)
         self.filas = [list(f) for f in filas]               # filas[0] es la fila 2 de la hoja
         self.row_count = 1000
         self.id = 7
-        self.spreadsheet = Libro()
+        self.spreadsheet = Libro(filtro=filtro)
         self.escrituras = []
         self.limpiezas = []
         self.filas_agregadas = []
@@ -63,6 +71,12 @@ class HojaFalsa:
         while out and not out[-1]:
             out.pop()
         return out
+
+    def col_values(self, n):
+        col = ["Encabezado"] + [f[n - 1] for f in self.filas]
+        while col and col[-1] == "":
+            col.pop()
+        return col
 
     def update(self, range_name, values, value_input_option=None):
         mm = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", range_name)
