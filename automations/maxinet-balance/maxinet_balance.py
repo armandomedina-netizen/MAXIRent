@@ -219,16 +219,21 @@ BALANCE_RESALTADO = {
     "format": {"backgroundColor": {"red": 1, "green": 0.7529412}, "textFormat": {"bold": True}},
 }
 
-# PRONÓSTICO ENTREGAS: fórmulas de Nuvia tal cual (A1, F1, A3, F3). C1 y H1
-# suman hasta la fila 1000, como dicen los textos de A1 y F1 (en su archivo
-# sólo suman C3:C9 y H3:H35). A3 y F3 se derraman hacia abajo: nada se escribe
-# debajo de ellas.
+# PRONÓSTICO ENTREGAS: A1, F1, A3 y F3 como en el archivo de Nuvia, salvo la
+# fecha de A3 y F3. C1 y H1 suman hasta la fila 1000, como dicen los textos de
+# A1 y F1 (en su archivo sólo suman C3:C9 y H3:H35). A3 y F3 se derraman hacia
+# abajo: nada se escribe debajo de ellas.
+# Fecha del movimiento: Fecha Ent. (Q) y, si viene vacía, Fecha Rec. (R). Maxinet
+# llena una u otra según el mes y mientras la solicitud espera proveedor sólo
+# trae una; filtrar sólo por R perdía entregas y recolecciones por programar.
 _FILTRO_PRONOSTICO = (
-    "=IFERROR(QUERY(FILTER({{'SOLICITUDES ENTREGAS / RECOLECCIONES'!K2:K,'SOLICITUDES ENTREGAS / RECOLECCIONES'!L2:L,"
-    "'SOLICITUDES ENTREGAS / RECOLECCIONES'!R2:R}}, TRIM(UPPER('SOLICITUDES ENTREGAS / RECOLECCIONES'!E2:E))=\"{tipo}\", "
+    "=IFERROR(LET(f,ARRAYFORMULA(IF('SOLICITUDES ENTREGAS / RECOLECCIONES'!Q2:Q<>\"\","
+    "'SOLICITUDES ENTREGAS / RECOLECCIONES'!Q2:Q,'SOLICITUDES ENTREGAS / RECOLECCIONES'!R2:R)),"
+    "QUERY(FILTER({{'SOLICITUDES ENTREGAS / RECOLECCIONES'!K2:K,'SOLICITUDES ENTREGAS / RECOLECCIONES'!L2:L,f}}, "
+    "TRIM(UPPER('SOLICITUDES ENTREGAS / RECOLECCIONES'!E2:E))=\"{tipo}\", "
     "TRIM(UPPER('SOLICITUDES ENTREGAS / RECOLECCIONES'!H2:H))<>\"TRASLADO CANCELADO\", "
-    "'SOLICITUDES ENTREGAS / RECOLECCIONES'!R2:R>=TODAY(), 'SOLICITUDES ENTREGAS / RECOLECCIONES'!R2:R<=TODAY()+7), "
-    "\"select Col1, Col2, count(Col1), Col3 group by Col1, Col2, Col3 order by Col3, Col1 label count(Col1) ''\", 0),"
+    "f<>\"\", f>=TODAY(), f<=TODAY()+7), "
+    "\"select Col1, Col2, count(Col1), Col3 group by Col1, Col2, Col3 order by Col3, Col1 label count(Col1) ''\", 0)),"
     "\"Sin movimientos\")"
 )
 PRONOSTICO_CELDAS = {
