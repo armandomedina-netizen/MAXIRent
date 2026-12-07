@@ -190,8 +190,8 @@ def test_errores_en_el_tablero():
 
 
 def test_una_pestana_opcional_que_nuvia_elimino_se_anota_y_no_falla():
-    r = g.revisar_errores(lambda: {"Ticket Sac/Maxiemergencia": g.NO_ENCONTRADA, "DETALLE": g.NO_ENCONTRADA})
-    assert r.estado == "ok" and "sin encontrar (opcionales): Ticket Sac/Maxiemergencia, DETALLE" in r.detalle
+    r = g.revisar_errores(lambda: {"Bitácora Entregas / Recolecciones CP": g.NO_ENCONTRADA, "DETALLE": g.NO_ENCONTRADA})
+    assert r.estado == "ok" and "sin encontrar (opcionales): Bitácora Entregas / Recolecciones CP, DETALLE" in r.detalle
     assert str(len(g.PESTANAS_SIN_ERRORES) - 2) in r.detalle
 
 
@@ -202,8 +202,13 @@ def test_una_pestana_critica_que_falta_si_hace_fallar():
 
 
 def test_una_pestana_opcional_con_celdas_con_error_si_hace_fallar():
-    r = g.revisar_errores(lambda: {"Ticket Sac/Maxiemergencia": 1})
-    assert r.estado == "pendiente" and "Ticket Sac/Maxiemergencia: 1" in r.detalle
+    r = g.revisar_errores(lambda: {"DETALLE": 1})
+    assert r.estado == "pendiente" and "DETALLE: 1" in r.detalle
+
+
+def test_ticket_sac_ya_no_se_vigila():
+    # su libro de origen se borró (#REF! en A13); la pestaña se conserva pero no debe hacer fallar a la guardia
+    assert "Ticket Sac/Maxiemergencia" not in g.PESTANAS_SIN_ERRORES
 
 
 def test_las_criticas_incluyen_lo_que_usan_las_automatizaciones_y_no_hay_repetidas():
