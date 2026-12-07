@@ -17,7 +17,7 @@ def serie(texto):
 
 @pytest.fixture(autouse=True)
 def entorno(monkeypatch):
-    for v in ("FECHA_DESDE", "FECHA_HASTA", "DRY_RUN", "FORZAR", "NO_RENTAS", "WORKSHEET_CLIENTES_ABANDONO_NAME"):
+    for v in ("FECHA_DESDE", "FECHA_HASTA", "ANIO_ULTIMA_RENTA", "DRY_RUN", "FORZAR", "NO_RENTAS", "WORKSHEET_CLIENTES_ABANDONO_NAME"):
         monkeypatch.delenv(v, raising=False)
 
 
@@ -98,7 +98,7 @@ def test_sin_filas_devuelve_lista_vacia():
     assert m.normalizar_filas([]) == []
 
 
-# ---------------------------------------------------------------- bloques de fechas
+# ---------------------------------------------------------------- rango de la consulta y año de ult.renta
 def _fijar_hoy(monkeypatch, fecha):
     class FalsoDT(dt.datetime):
         @classmethod
@@ -107,30 +107,59 @@ def _fijar_hoy(monkeypatch, fecha):
     monkeypatch.setattr(m.dt, "datetime", FalsoDT)
 
 
-def test_bloque_normal_del_primero_de_mes_al_dia_de_la_consulta(monkeypatch):
-    _fijar_hoy(monkeypatch, dt.date(2026, 11, 18))
-    assert m.bloques_a_refrescar() == [("2026-11-01", "2026-11-18")]
+def test_la_consulta_va_del_primero_de_enero_de_2016_al_dia_de_hoy(monkeypatch):
+    _fijar_hoy(monkeypatch, dt.date(2026, 12, 7))
+    assert m.rango_de_consulta() == ("2016-01-01", "2026-12-07")
 
 
-def test_primeros_tres_dias_incluyen_el_mes_anterior(monkeypatch):
-    _fijar_hoy(monkeypatch, dt.date(2026, 11, 3))
-    assert m.bloques_a_refrescar() == [("2026-10-01", "2026-10-31"), ("2026-11-01", "2026-11-03")]
-
-
-def test_dia_uno_refresca_el_mes_anterior_y_el_dia_uno(monkeypatch):
-    _fijar_hoy(monkeypatch, dt.date(2026, 12, 1))
-    assert m.bloques_a_refrescar() == [("2026-11-01", "2026-11-30"), ("2026-12-01", "2026-12-01")]
-
-
-def test_dia_cuatro_ya_no_incluye_el_mes_anterior(monkeypatch):
-    _fijar_hoy(monkeypatch, dt.date(2026, 12, 4))
-    assert m.bloques_a_refrescar() == [("2026-12-01", "2026-12-04")]
-
-
-def test_fechas_manuales_fijan_un_solo_bloque(monkeypatch):
+def test_las_fechas_manuales_cambian_el_rango(monkeypatch):
     monkeypatch.setenv("FECHA_DESDE", "2026-10-01")
-    monkeypatch.setenv("FECHA_HASTA", "2026-11-18")
-    assert m.bloques_a_refrescar() == [("2026-10-01", "2026-11-18")]
+    monkeypatch.setenv("FECHA_HASTA", " 2026-11-18 ")
+    assert m.rango_de_consulta() == ("2026-10-01", "2026-11-18")
+
+
+def test_un_rango_invertido_o_mal_escrito_detiene_la_corrida(monkeypatch):
+    monkeypatch.setenv("FECHA_DESDE", "2026-12-01")
+    monkeypatch.setenv("FECHA_HASTA", "2026-11-01")
+    with pytest.raises(RuntimeError, match="posterior"):
+        m.rango_de_consulta()
+    monkeypatch.setenv("FECHA_DESDE", "01/12/2026")
+    with pytest.raises(RuntimeError, match="YYYY-MM-DD"):
+        m.rango_de_consulta()
+
+
+def test_el_anio_de_ult_renta_es_el_de_hoy_en_cdmx(monkeypatch):
+    _fijar_hoy(monkeypatch, dt.date(2026, 12, 7))
+    assert m.anio_ultima_renta() == 2026
+    _fijar_hoy(monkeypatch, dt.date(2027, 1, 2))
+    assert m.anio_ultima_renta() == 2027
+
+
+def test_el_anio_se_puede_fijar_y_se_valida(monkeypatch):
+    monkeypatch.setenv("ANIO_ULTIMA_RENTA", "2025")
+    assert m.anio_ultima_renta() == 2025
+    monkeypatch.setenv("ANIO_ULTIMA_RENTA", "25")
+    with pytest.raises(RuntimeError, match="cuatro dígitos"):
+        m.anio_ultima_renta()
+
+
+def test_segundo_filtro_conserva_solo_la_ult_renta_del_anio(caplog):
+    caplog.set_level(logging.INFO)
+    filas = [fila_maxinet("#1", "2016-03-04", **{"Fecha ult.renta": "2025-12-31"}),
+             fila_maxinet("#2", "2016-03-05", **{"Fecha ult.renta": "2026-01-01"}),
+             fila_maxinet("#3", "2019-07-01", **{"Fecha ult.renta": "2026-12-07"}),
+             fila_maxinet("#4", "2020-01-01", **{"Fecha ult.renta": ""}),
+             fila_maxinet("#5", "2026-02-01", **{"Fecha ult.renta": "2026-02-01 10:30:00"})]
+    r = m.normalizar_filas(filas, 2026)
+    assert [f[I["No. Cliente"]] for f in r] == ["#2", "#3", "#5"]
+    assert r[2][I["Fecha ult.renta"]] == serie("2026-02-01")
+    assert "se conservan 3 clientes y se descartan 2" in caplog.text
+    assert [f[I["No. Cliente"]] for f in m.normalizar_filas(filas)] == ["#1", "#2", "#3", "#4", "#5"]    # sin año: sin filtro
+
+
+def test_el_filtro_valida_la_forma_de_la_fecha_de_ult_renta():
+    with pytest.raises(RuntimeError, match="Fecha ult.renta"):
+        m.normalizar_filas([fila_maxinet("#1", "2026-02-01", **{"Fecha ult.renta": "01/02/2026"})], 2026)
 
 
 # ---------------------------------------------------------------- descarga y filtro de número de rentas
@@ -178,118 +207,153 @@ def test_una_respuesta_sin_data_detiene_la_corrida(monkeypatch):
         m.descargar_clientes(SesionFalsa('{"error": 1}'), "2026-11-01", "2026-11-18")
 
 
-# ---------------------------------------------------------------- refrescar el bloque
+# ---------------------------------------------------------------- reemplazar el reporte
 def _bloque(*especificaciones):
     return m.normalizar_filas([fila_maxinet(c, r) for c, r in especificaciones])
 
 
-OCT = [("#1", "2026-10-05"), ("#2", "2026-10-20")]
+ANIO = 2026
+VIEJAS = [("#1", "2016-05-05"), ("#2", "2020-10-20")]
 
 
-def test_hoja_vacia_escribe_el_bloque_desde_la_fila_2():
+def test_hoja_vacia_escribe_desde_la_fila_2():
     hoja = HojaFalsa()
     nuevas = _bloque(("#3", "2026-11-02"), ("#4", "2026-11-03"))
-    r = m.refrescar_bloque(hoja, nuevas, "2026-11-01")
-    assert (r["antes"], r["despues"], r["inicio"]) == (0, 2, 2)
+    r = m.reemplazar_reporte(hoja, nuevas, ANIO)
+    assert (r["antes"], r["despues"]) == (0, 2)
     assert hoja.escrituras[0][0] == "A2:R3" and hoja.filas == nuevas
 
 
-def test_reemplaza_el_mes_sin_tocar_los_meses_cerrados():
-    previos = _bloque(*OCT)
-    hoja = HojaFalsa(previos + _bloque(("#7", "2026-11-01")))
-    nuevas = _bloque(("#7", "2026-11-01"), ("#8", "2026-11-02"))
-    r = m.refrescar_bloque(hoja, nuevas, "2026-11-01")
-    assert r["inicio"] == 4 and r["antes"] == 1 and r["nuevas"] == 1
-    assert hoja.filas[:2] == previos and hoja.filas[2:] == nuevas
-    assert hoja.escrituras[0][0] == "A4:R5"
+def test_reemplaza_todo_incluso_registros_antiguos():
+    hoja = HojaFalsa(_bloque(*VIEJAS))
+    nuevas = _bloque(("#1", "2016-05-05"), ("#9", "2026-11-02"))
+    m.reemplazar_reporte(hoja, nuevas, ANIO)
+    assert hoja.filas == nuevas
 
 
-def test_los_dias_sin_rentar_se_actualizan_al_reescribir_el_mes():
+def test_los_dias_sin_rentar_se_actualizan_cada_dia():
     hoja = HojaFalsa(_bloque(("#7", "2026-11-01")))
     hoy = m.normalizar_filas([fila_maxinet("#7", "2026-11-01", **{"Dias sin rentar": 18})])
-    m.refrescar_bloque(hoja, hoy, "2026-11-01")
+    m.reemplazar_reporte(hoja, hoy, ANIO)
     assert hoja.filas[0][I["Dias sin rentar"]] == 18
 
 
 def test_es_idempotente():
-    hoja = HojaFalsa(_bloque(*OCT))
+    hoja = HojaFalsa(_bloque(*VIEJAS))
     nuevas = _bloque(("#7", "2026-11-01"), ("#8", "2026-11-02"))
-    m.refrescar_bloque(hoja, nuevas, "2026-11-01")
+    m.reemplazar_reporte(hoja, nuevas, ANIO)
     despues_1 = [list(f) for f in hoja.filas]
-    m.refrescar_bloque(hoja, nuevas, "2026-11-01")
+    m.reemplazar_reporte(hoja, nuevas, ANIO)
     assert hoja.filas == despues_1 and hoja.limpiezas == []
 
 
-def test_si_el_bloque_queda_mas_corto_limpia_lo_que_sobra():
+def test_si_quedan_menos_filas_limpia_lo_que_sobra():
     hoja = HojaFalsa(_bloque(("#7", "2026-11-01"), ("#8", "2026-11-02"), ("#9", "2026-11-03")))
-    m.refrescar_bloque(hoja, _bloque(("#7", "2026-11-01")), "2026-11-01")
+    m.reemplazar_reporte(hoja, _bloque(("#7", "2026-11-01")), ANIO)
     assert hoja.limpiezas == ["A3:R4"]
+    assert hoja.col_values(1) == ["Encabezado", "#7"]
 
 
-def test_salvaguarda_del_80_por_ciento():
+def test_salvaguarda_del_80_por_ciento_con_el_mismo_anio():
     hoja = HojaFalsa(_bloque(*[(f"#{i}", "2026-11-02") for i in range(40)]))
     with pytest.raises(RuntimeError, match="menos del 80%"):
-        m.refrescar_bloque(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(10)]), "2026-11-01")
+        m.reemplazar_reporte(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(10)]), ANIO)
     assert hoja.escrituras == []
+
+
+def test_al_cambiar_de_anio_no_aplica_la_salvaguarda(caplog):
+    caplog.set_level(logging.INFO)
+    viejas = m.normalizar_filas([fila_maxinet(f"#{i}", "2026-11-02") for i in range(40)])
+    hoja = HojaFalsa(viejas)
+    nuevas = m.normalizar_filas([fila_maxinet("#1", "2027-01-02")])
+    m.reemplazar_reporte(hoja, nuevas, 2027)
+    assert hoja.filas[0] == nuevas[0] and hoja.limpiezas == ["A3:R41"]
+    assert "otro año" in caplog.text
 
 
 def test_forzar_omite_la_salvaguarda(monkeypatch):
     monkeypatch.setenv("FORZAR", "1")
     hoja = HojaFalsa(_bloque(*[(f"#{i}", "2026-11-02") for i in range(40)]))
-    m.refrescar_bloque(hoja, _bloque(("#1", "2026-11-02")), "2026-11-01")
+    m.reemplazar_reporte(hoja, _bloque(("#1", "2026-11-02")), ANIO)
     assert hoja.escrituras
 
 
 def test_encabezados_distintos_detienen_la_corrida_sin_escribir():
     hoja = HojaFalsa(encabezados=m.COLUMNAS[:-1] + ["Correo"])
     with pytest.raises(RuntimeError, match="encabezados"):
-        m.refrescar_bloque(hoja, _bloque(("#1", "2026-11-02")), "2026-11-01")
-    assert hoja.escrituras == []
-
-
-def test_una_hoja_desordenada_detiene_la_corrida():
-    hoja = HojaFalsa(_bloque(("#1", "2026-11-05"), ("#2", "2026-10-02")))
-    hoja.filas.sort(key=lambda f: -f[I["Fecha registro"]])
-    with pytest.raises(RuntimeError, match="no está ordenada"):
-        m.refrescar_bloque(hoja, _bloque(("#3", "2026-11-06")), "2026-11-01")
+        m.reemplazar_reporte(hoja, _bloque(("#1", "2026-11-02")), ANIO)
     assert hoja.escrituras == []
 
 
 def test_dry_run_no_escribe(monkeypatch):
     monkeypatch.setenv("DRY_RUN", "1")
     hoja = HojaFalsa()
-    r = m.refrescar_bloque(hoja, _bloque(("#1", "2026-11-02")), "2026-11-01")
+    r = m.reemplazar_reporte(hoja, _bloque(("#1", "2026-11-02")), ANIO)
     assert r["despues"] == 1 and hoja.escrituras == [] and hoja.spreadsheet.peticiones == []
 
 
 def test_sin_filas_de_maxinet_no_escribe_nada():
-    hoja = HojaFalsa(_bloque(*OCT))
-    m.refrescar_bloque(hoja, [], "2026-11-01")
+    hoja = HojaFalsa(_bloque(*VIEJAS))
+    m.reemplazar_reporte(hoja, [], ANIO)
     assert hoja.escrituras == [] and hoja.limpiezas == []
 
 
 def test_da_formato_de_fecha_a_las_dos_columnas_de_fecha():
     hoja = HojaFalsa()
-    m.refrescar_bloque(hoja, _bloque(("#1", "2026-11-02")), "2026-11-01")
-    cols = sorted(p["repeatCell"]["range"]["startColumnIndex"] for p in hoja.spreadsheet.peticiones)
-    assert cols == [2, 4]
-    assert all(p["repeatCell"]["cell"]["userEnteredFormat"]["numberFormat"]["pattern"] == "yyyy-mm-dd"
-               for p in hoja.spreadsheet.peticiones)
+    m.reemplazar_reporte(hoja, _bloque(("#1", "2026-11-02")), ANIO)
+    formatos = [p["repeatCell"] for p in hoja.spreadsheet.peticiones if "repeatCell" in p]
+    assert sorted(f["range"]["startColumnIndex"] for f in formatos) == [2, 4]
+    assert all(f["cell"]["userEnteredFormat"]["numberFormat"]["pattern"] == "yyyy-mm-dd" for f in formatos)
 
 
 def test_escribe_en_tandas_cuando_hay_muchas_filas(monkeypatch):
     monkeypatch.setattr(m, "FILAS_POR_ESCRITURA", 2)
     hoja = HojaFalsa()
-    m.refrescar_bloque(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(5)]), "2026-11-01")
+    m.reemplazar_reporte(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(5)]), ANIO)
     assert [e[0] for e in hoja.escrituras] == ["A2:R3", "A4:R5", "A6:R6"]
 
 
-def test_validar_bloque_detecta_filas_fuera_de_orden():
+def test_agrega_filas_a_la_hoja_cuando_los_datos_no_caben():
+    hoja = HojaFalsa()
+    hoja.row_count = 3
+    m.reemplazar_reporte(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(5)]), ANIO)
+    assert hoja.filas_agregadas and hoja.row_count >= 6
+
+
+# ---------------------------------------------------------------- filtro de la hoja
+def _filtro(fin, criterios=None):
+    return {"range": {"sheetId": 7, "startRowIndex": 0, "endRowIndex": fin, "startColumnIndex": 0, "endColumnIndex": 26},
+            "criteria": criterios or {"3": {}, "5": {}}, "filterSpecs": [{"columnIndex": 3, "filterCriteria": {}}]}
+
+
+def test_el_filtro_se_amplia_hasta_el_final_de_los_datos_y_conserva_sus_criterios():
+    hoja = HojaFalsa(filtro=_filtro(1000, {"5": {"condition": {"type": "NUMBER_GREATER", "values": [{"userEnteredValue": "60"}]}}}))
+    m.reemplazar_reporte(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(1500)]), ANIO)
+    nuevo = next(p["setBasicFilter"]["filter"] for p in hoja.spreadsheet.peticiones if "setBasicFilter" in p)
+    assert nuevo["range"]["endRowIndex"] == hoja.row_count >= 1501
+    assert nuevo["criteria"]["5"]["condition"]["type"] == "NUMBER_GREATER"
+
+
+def test_si_el_filtro_ya_cubre_los_datos_no_se_toca():
+    hoja = HojaFalsa(filtro=_filtro(1000))
+    m.reemplazar_reporte(hoja, _bloque(("#1", "2026-11-02")), ANIO)
+    assert not any("setBasicFilter" in p for p in hoja.spreadsheet.peticiones)
+
+
+def test_sin_filtro_no_se_crea_uno():
+    hoja = HojaFalsa()
+    m.reemplazar_reporte(hoja, _bloque(*[(f"#{i}", "2026-11-02") for i in range(1500)]), ANIO)
+    assert not any("setBasicFilter" in p for p in hoja.spreadsheet.peticiones)
+
+
+def test_validar_reporte_detecta_filas_de_menos_o_fuera_de_orden():
     hoja = HojaFalsa(_bloque(("#1", "2026-11-05"), ("#2", "2026-11-06")))
-    m.validar_bloque(hoja, 2, 2)
+    m.validar_reporte(hoja, 2)
+    with pytest.raises(RuntimeError, match="se esperaban 3"):
+        m.validar_reporte(hoja, 3)
     hoja.filas.reverse()
     with pytest.raises(RuntimeError, match="orden"):
-        m.validar_bloque(hoja, 2, 2)
+        m.validar_reporte(hoja, 2)
 
 
 # ---------------------------------------------------------------- pestaña

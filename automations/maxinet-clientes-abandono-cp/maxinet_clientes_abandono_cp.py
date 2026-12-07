@@ -1,7 +1,6 @@
 """
 Automatización diaria: login + lectura del reporte "Clientes - No. Rentas" (clientes en abandono, Corto Plazo) desde
-Maxinet vía requests (sin navegador) y refresco del bloque del mes en curso en la pestaña "Clientes en abandono" del
-Tablero CP (copia).
+Maxinet vía requests (sin navegador) y reemplazo completo de la pestaña "Clientes en abandono" del Tablero CP (copia).
 
 Endpoint confirmado a partir del JS real de Maxinet (cp-reporte-clientes-norentas.php -> DataTable ajax):
     Login:  POST {MAXINET_BASE_URL}/includes/users/AccessValidate.php
@@ -9,19 +8,20 @@ Endpoint confirmado a partir del JS real de Maxinet (cp-reporte-clientes-norenta
             body: Desde=YYYY-MM-DD, Hasta=YYYY-MM-DD, NoRentas[]=1..4 (opcional, varias veces)
             respuesta: {"data": [[18 valores], ...]}: las 18 columnas de la tabla de la página. No.Rentas y Dias sin
             rentar llegan como número; el resto como texto.
-    Desde/Hasta filtran por la Fecha registro del cliente (Hasta inclusive). Sin NoRentas[] el reporte trae TODOS los
-    números de rentas (igual que la página sin casillas marcadas); con NoRentas[] sólo los marcados (4 = "4 o más").
-    Con las fechas por defecto de la página (1-oct a hoy) el reporte trae el mismo total que muestra la página. Tarda
-    ~30 segundos con el mes completo.
+    Desde/Hasta filtran por la Fecha registro del cliente (Hasta inclusive). Maxinet NO filtra por Fecha ult.renta.
+    Sin NoRentas[] el reporte trae TODOS los números de rentas (igual que la página sin casillas marcadas); con
+    NoRentas[] sólo los marcados (4 = "4 o más"). De 2016 a hoy trae ~43,000 clientes (~8 MB) en ~65 segundos.
 
-Rango de fechas (decidido por el usuario): del primer día del mes al día de la consulta (hora Ciudad de México).
-Durante los primeros 3 días del mes se vuelve a escribir también el mes anterior completo.
+Reglas de consulta (decididas por el usuario el 2026-12-07, para las reglas del tablero de Prospección de clientes):
+    1. Se consulta desde el 1 de enero de 2016 hasta el día de la consulta (hora Ciudad de México).
+    2. Segundo filtro, antes de escribir: sólo se conservan los clientes cuya Fecha ult.renta es del año en curso
+       (2026 hoy; ANIO_ULTIMA_RENTA lo fija a mano). Con eso la pestaña queda sólo con lo que sirve (~7,300 clientes).
 
-Qué se escribe: se REFRESCA el bloque del mes. Cada corrida reemplaza, desde la primera fila con Fecha registro >= inicio
-del bloque hasta el final, las columnas A:R por lo que entrega Maxinet, ordenado por (Fecha registro, No. Cliente). Como
-los días sin rentar y el último movimiento cambian cada día, se reescribe el mes completo. Las filas anteriores (meses
-cerrados) no se tocan. La fila 1 se verifica contra las 18 columnas esperadas; si no coincide, la corrida se detiene sin
-escribir. Si la pestaña no existe, se crea con esos encabezados y el formato de BITACORA CP.
+Qué se escribe: REEMPLAZO completo. Cada corrida deja en A2:R lo que entrega Maxinet ya filtrado, ordenado por
+(Fecha registro, No. Cliente), y limpia el sobrante. Los días sin rentar cambian cada día, por eso no se hace por
+bloques. La fila 1 se verifica contra las 18 columnas esperadas; si no coincide, la corrida se detiene sin escribir.
+Si la pestaña no existe, se crea con esos encabezados y el formato de BITACORA CP. El filtro de la hoja se amplía al
+tamaño de los datos (conservando sus criterios).
 
 Tipos de dato: fechas como fecha real (yyyy-mm-dd), No.Rentas y Dias sin rentar como números, teléfonos como número
 cuando son sólo dígitos (como en MKT), el resto como texto sin espacios sobrantes (Sin rentar desde es un texto de
@@ -29,14 +29,15 @@ rango: "-30 DIAS", "30+ DIAS"...). Todo en modo RAW.
 
 Los logs son públicos: nunca se registran nombres, correos ni teléfonos, sólo conteos y fechas.
 
-Salvaguarda: si Maxinet trae menos del 80% de las filas actuales del bloque (con 30 o más), la corrida se detiene
-sin escribir (FORZAR=1 la omite).
+Salvaguarda: si la hoja ya tiene datos del mismo año de ult.renta y Maxinet trae menos del 80% de sus filas (con 30 o
+más), la corrida se detiene sin escribir (FORZAR=1 la omite). Al cambiar de año no aplica (la hoja se reinicia).
 
 Variables de entorno (ver .env.example):
     MAXINET_BASE_URL, MAXINET_USER, MAXINET_PASS, GOOGLE_CREDS_PATH,
     SPREADSHEET_ID_TABLERO_CP (Sheet del Tablero CP copia, el mismo de la Bitácora),
     WORKSHEET_CLIENTES_ABANDONO_NAME (nombre o gid de la pestaña; por defecto "Clientes en abandono"),
-    NO_RENTAS (opcional: "1,2" filtra por número de rentas; vacío = todas), FECHA_DESDE, FECHA_HASTA, DRY_RUN, FORZAR
+    NO_RENTAS (opcional: "1,2" filtra por número de rentas; vacío = todas), FECHA_DESDE (por defecto 2016-01-01),
+    FECHA_HASTA (por defecto hoy), ANIO_ULTIMA_RENTA (por defecto el año de hoy), DRY_RUN, FORZAR
 """
 
 import os
@@ -96,7 +97,7 @@ COLUMNAS = [
     "ContactTelNo", "TelNo", "MobileNo", "ContactFaxNo", "Email",
 ]
 IDX = {nombre: i for i, nombre in enumerate(COLUMNAS)}
-IDX_CLIENTE, IDX_REGISTRO = IDX["No. Cliente"], IDX["Fecha registro"]
+IDX_CLIENTE, IDX_REGISTRO, IDX_ULT_RENTA = IDX["No. Cliente"], IDX["Fecha registro"], IDX["Fecha ult.renta"]
 FECHAS = [IDX[c] for c in ("Fecha registro", "Fecha ult.renta")]
 ENTEROS = [IDX[c] for c in ("No.Rentas", "Dias sin rentar")]
 TELEFONOS = [IDX[c] for c in ("ContactTelNo", "TelNo", "MobileNo", "ContactFaxNo")]
@@ -106,9 +107,9 @@ FILA_INICIO_DATOS = 2
 ULTIMA_COL = gspread.utils.rowcol_to_a1(1, len(COLUMNAS)).rstrip("1")      # "R"
 NOMBRE_PESTANA = "Clientes en abandono"
 ZONA = ZoneInfo("America/Mexico_City")
-TIMEOUT_SEG = 900                      # el mes completo tarda ~30 segundos
+TIMEOUT_SEG = 900                      # de 2016 a hoy tarda ~65 segundos
 REINTENTOS = 3
-DIAS_MES_ANTERIOR = 3                  # los primeros días del mes se refresca también el mes anterior
+FECHA_DESDE_DEFECTO = "2016-01-01"
 FILAS_POR_ESCRITURA = 800
 BASE_SERIAL = dt.date(1899, 12, 30)
 FECHA_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
@@ -153,24 +154,37 @@ def login_maxinet() -> requests.Session:
     return session
 
 
-def bloques_a_refrescar() -> list[tuple[str, str]]:
-    """Bloques de fechas (desde, hasta) que se vuelven a escribir en cada corrida, del más antiguo al más reciente.
+def hoy_cdmx() -> dt.date:
+    return dt.datetime.now(ZONA).date()
 
-    Principal: del primer día del mes de HOY al día de hoy (hora CDMX). Durante los primeros DIAS_MES_ANTERIOR días del
-    mes se refresca además el mes anterior completo. FECHA_DESDE/FECHA_HASTA fijan un solo bloque (pruebas y
-    recuperaciones)."""
-    hoy = dt.datetime.now(ZONA).date()
-    hasta = os.environ.get("FECHA_HASTA") or hoy.isoformat()
-    h = dt.date.fromisoformat(hasta)
-    if os.environ.get("FECHA_DESDE"):
-        return [(os.environ["FECHA_DESDE"], hasta)]
-    inicio = h.replace(day=1)
-    bloques = []
-    if h.day <= DIAS_MES_ANTERIOR:
-        fin_prev = inicio - dt.timedelta(days=1)
-        bloques.append((fin_prev.replace(day=1).isoformat(), fin_prev.isoformat()))
-    bloques.append((inicio.isoformat(), hasta))
-    return bloques
+
+def _fecha_env(nombre: str) -> str | None:
+    crudo = (os.environ.get(nombre) or "").strip().strip("\"'")
+    if not crudo:
+        return None
+    try:
+        return dt.date.fromisoformat(crudo).isoformat()
+    except ValueError:
+        raise RuntimeError(f"{nombre} debe tener la forma YYYY-MM-DD.") from None
+
+
+def rango_de_consulta() -> tuple[str, str]:
+    """(desde, hasta) de la consulta a Maxinet: del 1-ene-2016 (o FECHA_DESDE) al día de hoy en CDMX (o FECHA_HASTA)."""
+    desde = _fecha_env("FECHA_DESDE") or FECHA_DESDE_DEFECTO
+    hasta = _fecha_env("FECHA_HASTA") or hoy_cdmx().isoformat()
+    if desde > hasta:
+        raise RuntimeError("FECHA_DESDE es posterior a FECHA_HASTA.")
+    return desde, hasta
+
+
+def anio_ultima_renta() -> int:
+    """Año que se conserva de 'Fecha ult.renta': el de hoy (hora CDMX), o ANIO_ULTIMA_RENTA si se fija."""
+    crudo = (os.environ.get("ANIO_ULTIMA_RENTA") or "").strip().strip("\"'")
+    if not crudo:
+        return hoy_cdmx().year
+    if not re.fullmatch(r"\d{4}", crudo):
+        raise RuntimeError("ANIO_ULTIMA_RENTA debe ser un año de cuatro dígitos.")
+    return int(crudo)
 
 
 def filtro_no_rentas() -> list[str]:
@@ -184,7 +198,7 @@ def filtro_no_rentas() -> list[str]:
     return sorted(set(valores))
 
 
-def descargar_clientes(session: requests.Session, desde: str, hasta: str) -> list[list]:
+def descargar_clientes(session: requests.Session, desde: str, hasta: str, anio: int | None = None) -> list[list]:
     base_url = os.environ["MAXINET_BASE_URL"].rstrip("/")
     datos = {"Desde": desde, "Hasta": hasta}
     rentas = filtro_no_rentas()
@@ -194,9 +208,8 @@ def descargar_clientes(session: requests.Session, desde: str, hasta: str) -> lis
     cuerpo = _parse_json_bom(resp)
     if not isinstance(cuerpo, dict) or not isinstance(cuerpo.get("data"), list):
         raise RuntimeError("Maxinet no devolvió la lista 'data' esperada en el reporte de clientes en abandono. No se escribió nada en el Sheet.")
-    filas = normalizar_filas(cuerpo["data"])
-    log.info("Datos descargados de Maxinet: %d clientes (Desde=%s, Hasta=%s)", len(filas), desde, hasta)
-    return filas
+    log.info("Datos descargados de Maxinet: %d clientes (Desde=%s, Hasta=%s)", len(cuerpo["data"]), desde, hasta)
+    return normalizar_filas(cuerpo["data"], anio)
 
 
 # ---------------------------------------------------------------- Conversión de tipos
@@ -224,10 +237,11 @@ def _telefono(texto: str):
     return texto
 
 
-def normalizar_filas(filas: list[list]) -> list[list]:
+def normalizar_filas(filas: list[list], anio: int | None = None) -> list[list]:
     """Deja cada fila con exactamente las 18 columnas de COLUMNAS, tipadas y sin espacios sobrantes, ordenadas por
-    (Fecha registro, No. Cliente) y sin clientes repetidos. Un ancho distinto, fechas o números que no cuadran, o un
-    cliente sin Fecha registro detienen la corrida SIN escribir nada."""
+    (Fecha registro, No. Cliente) y sin clientes repetidos. Con `anio`, conserva SÓLO los clientes cuya Fecha ult.renta
+    es de ese año (segundo filtro). Un ancho distinto, fechas o números que no cuadran, o un cliente sin Fecha registro
+    detienen la corrida SIN escribir nada."""
     if not filas:
         return []
     anchos = {len(f) for f in filas}
@@ -235,11 +249,18 @@ def normalizar_filas(filas: list[list]) -> list[list]:
         raise RuntimeError(
             f"Maxinet cambió el ancho del reporte de clientes en abandono: llegaron filas de {sorted(anchos)} columnas y "
             f"se esperan {len(COLUMNAS)}. No se escribió nada en el Sheet; revisar {ENDPOINT} y ajustar COLUMNAS.")
-    vistos, salida, repetidos = set(), [], 0
+    prefijo = f"{anio}-" if anio is not None else None
+    vistos, salida, repetidos, descartados = set(), [], 0, 0
     for f in filas:
         datos = ["" if v is None else str(v).strip() for v in f]
         if not datos[IDX_REGISTRO]:
             raise RuntimeError("Hay clientes sin Fecha registro en el reporte de clientes en abandono. No se escribió nada en el Sheet.")
+        if prefijo is not None:                              # segundo filtro: sólo la última renta del año
+            if datos[IDX_ULT_RENTA]:
+                _serie(datos[IDX_ULT_RENTA][:10], COLUMNAS[IDX_ULT_RENTA])      # valida la forma antes de filtrar
+            if not datos[IDX_ULT_RENTA].startswith(prefijo):
+                descartados += 1
+                continue
         if datos[IDX_CLIENTE] in vistos:
             repetidos += 1
             continue
@@ -249,10 +270,12 @@ def normalizar_filas(filas: list[list]) -> list[list]:
             fila[j] = _entero(datos[j], COLUMNAS[j])
         for j in FECHAS:
             if datos[j]:
-                fila[j] = _serie(datos[j], COLUMNAS[j])
+                fila[j] = _serie(datos[j][:10], COLUMNAS[j])
         for j in TELEFONOS:
             fila[j] = _telefono(datos[j]) if datos[j] else ""
         salida.append(fila)
+    if prefijo is not None:
+        log.info("Filtro de Fecha ult.renta del %d: se conservan %d clientes y se descartan %d", anio, len(salida), descartados)
     if repetidos:
         log.warning("Maxinet repitió %d clientes (mismo No. Cliente); se conserva uno de cada uno", repetidos)
     salida.sort(key=lambda r: (r[IDX_REGISTRO], r[IDX_CLIENTE]))
@@ -363,92 +386,89 @@ def dar_formato_fechas(worksheet, fila_ini: int, fila_fin: int):
     worksheet.spreadsheet.batch_update({"requests": [pedido(j) for j in FECHAS]})
 
 
-def _fechas_registro_en_hoja(worksheet) -> list:
-    """Fecha registro de cada fila de la hoja a partir de la fila 2 (None si la fila está vacía)."""
-    col_a1 = gspread.utils.rowcol_to_a1(FILA_INICIO_DATOS, IDX_REGISTRO + 1).rstrip("0123456789")
-    col = worksheet.get(f"{col_a1}{FILA_INICIO_DATOS}:{col_a1}{worksheet.row_count}", value_render_option="UNFORMATTED_VALUE")
-    return [(_a_serie_hoja(f[0], "Fecha registro") if f and f[0] != "" else None) for f in col]
+def _anio_de_hoja(worksheet) -> int | None:
+    """Año de la Fecha ult.renta de la primera fila con dato de la hoja (None si está vacía)."""
+    col_a1 = gspread.utils.rowcol_to_a1(FILA_INICIO_DATOS, IDX_ULT_RENTA + 1).rstrip("0123456789")
+    col = worksheet.get(f"{col_a1}{FILA_INICIO_DATOS}:{col_a1}{FILA_INICIO_DATOS + 4}", value_render_option="UNFORMATTED_VALUE")
+    for fila in col:
+        if fila and fila[0] != "":
+            return (BASE_SERIAL + dt.timedelta(days=int(_a_serie_hoja(fila[0], COLUMNAS[IDX_ULT_RENTA])))).year
+    return None
 
 
-def refrescar_bloque(worksheet, nuevas: list[list], desde: str) -> dict:
-    """Reemplaza, de la primera fila con Fecha registro >= desde hasta el final, el bloque A:R por lo que entrega
-    Maxinet (ya ordenado). Las filas anteriores al bloque (meses cerrados) no se tocan."""
+def _ampliar_filtro(worksheet, filas_totales: int):
+    """Si la hoja tiene filtro básico y no llega a la última fila de datos, lo estira (conserva sus criterios)."""
+    meta = worksheet.spreadsheet.fetch_sheet_metadata({"includeGridData": False})
+    filtro = next((h.get("basicFilter") for h in meta["sheets"] if h["properties"]["sheetId"] == worksheet.id), None)
+    if not filtro or filtro["range"].get("endRowIndex", 0) >= filas_totales:
+        return
+    filtro["range"]["endRowIndex"] = filas_totales
+    worksheet.spreadsheet.batch_update({"requests": [{"setBasicFilter": {"filter": filtro}}]})
+    log.info("El filtro de la hoja se amplió a %d filas", filas_totales)
+
+
+def reemplazar_reporte(worksheet, filas: list[list], anio: int) -> dict:
+    """Reemplaza A2:R de la pestaña con `filas` (ya filtradas y ordenadas) y limpia el sobrante. Con DRY_RUN no escribe."""
     verificar_encabezados(worksheet)
-    ini_serie = float((dt.date.fromisoformat(desde) - BASE_SERIAL).days)
-    fechas = _fechas_registro_en_hoja(worksheet)
-    ultima = FILA_INICIO_DATOS - 1
-    for i, f in enumerate(fechas):
-        if f is not None:
-            ultima = FILA_INICIO_DATOS + i
-    inicio = ultima + 1
-    for i, f in enumerate(fechas[:ultima - FILA_INICIO_DATOS + 1]):
-        if f is not None and f >= ini_serie:
-            inicio = FILA_INICIO_DATOS + i
-            break
-    anteriores_en_el_bloque = [f for f in fechas[inicio - FILA_INICIO_DATOS:ultima - FILA_INICIO_DATOS + 1]
-                               if f is not None and f < ini_serie]
-    if anteriores_en_el_bloque:
-        raise RuntimeError(f"Hay {len(anteriores_en_el_bloque)} filas con Fecha registro anterior al {desde} después del "
-                           f"inicio del bloque (la pestaña no está ordenada por fecha). No se escribió nada.")
-    viejas = max(0, ultima - inicio + 1)
-
-    if viejas >= 30 and len(nuevas) < 0.8 * viejas and not os.environ.get("FORZAR"):
-        raise RuntimeError(f"Maxinet trae {len(nuevas)} clientes para el bloque y el Sheet tiene {viejas}: menos del 80%. "
-                           f"Probable respuesta incompleta; no se escribió nada (FORZAR=1 para omitir esta revisión).")
-    log.info("Bloque desde %s: filas %d -> %d | nuevas %d", desde, viejas, len(nuevas), max(0, len(nuevas) - viejas))
-
-    fila_ini, fila_fin = inicio, inicio + len(nuevas) - 1
-    resumen = {"antes": viejas, "despues": len(nuevas), "nuevas": max(0, len(nuevas) - viejas), "inicio": inicio}
-    if not nuevas:
-        log.info("Maxinet no trae clientes para el bloque; no se escribió nada.")
+    antes = max(len(worksheet.col_values(1)) - 1, 0)
+    mismo_anio = _anio_de_hoja(worksheet) == anio
+    if mismo_anio and antes >= 30 and len(filas) < 0.8 * antes and not os.environ.get("FORZAR"):
+        raise RuntimeError(f"Maxinet trae {len(filas)} clientes y la hoja tiene {antes} del mismo año (menos del 80%). "
+                           "Probable respuesta incompleta; no se escribió nada (FORZAR=1 omite esta salvaguarda).")
+    if not mismo_anio and antes:
+        log.info("La hoja traía otro año (o estaba vacía): se reemplaza sin salvaguarda de caída de filas")
+    log.info("Reemplazo: filas %d -> %d", antes, len(filas))
+    resumen = {"antes": antes, "despues": len(filas)}
+    if not filas:
+        log.info("Maxinet no trae clientes con ult.renta de %d; no se escribió nada.", anio)
         return resumen
-    rango = f"A{fila_ini}:{ULTIMA_COL}{fila_fin}"
     if os.environ.get("DRY_RUN"):
-        log.info("DRY_RUN: se reescribirían %s (%d filas) (no se escribió nada).", rango, len(nuevas))
+        log.info("DRY_RUN: %d filas reemplazarían las %d actuales (no se escribió nada).", len(filas), antes)
         return resumen
 
-    if fila_fin > worksheet.row_count:
-        worksheet.add_rows(fila_fin - worksheet.row_count + 200)
-    for k in range(0, len(nuevas), FILAS_POR_ESCRITURA):
-        tanda = nuevas[k:k + FILAS_POR_ESCRITURA]
-        worksheet.update(range_name=f"A{fila_ini + k}:{ULTIMA_COL}{fila_ini + k + len(tanda) - 1}",
+    ultima = len(filas) + FILA_INICIO_DATOS - 1
+    if worksheet.row_count < ultima:
+        worksheet.add_rows(ultima - worksheet.row_count + 200)
+    for k in range(0, len(filas), FILAS_POR_ESCRITURA):
+        tanda = filas[k:k + FILAS_POR_ESCRITURA]
+        worksheet.update(range_name=f"A{FILA_INICIO_DATOS + k}:{ULTIMA_COL}{FILA_INICIO_DATOS + k + len(tanda) - 1}",
                          values=tanda, value_input_option="RAW")
-    if ultima > fila_fin:                                   # el bloque quedó más corto: limpiar lo que sobra
-        worksheet.batch_clear([f"A{fila_fin + 1}:{ULTIMA_COL}{ultima}"])
-    dar_formato_fechas(worksheet, fila_ini, fila_fin)
-    log.info("Bloque reescrito: %d clientes en %s (última fila anterior: %d)", len(nuevas), rango, ultima)
+    if antes > len(filas):                                   # quedaron menos filas: limpiar lo que sobra
+        worksheet.batch_clear([f"A{ultima + 1}:{ULTIMA_COL}{antes + FILA_INICIO_DATOS - 1}"])
+    dar_formato_fechas(worksheet, FILA_INICIO_DATOS, ultima)
+    _ampliar_filtro(worksheet, max(ultima, worksheet.row_count))
+    log.info("Reporte reemplazado: %d clientes en A%d:%s%d (antes %d)", len(filas), FILA_INICIO_DATOS, ULTIMA_COL, ultima, antes)
     return resumen
 
 
-def validar_bloque(worksheet, inicio: int, cantidad: int):
-    """El bloque escrito debe tener las filas esperadas y la Fecha registro en orden ascendente."""
-    if not cantidad:
+def validar_reporte(worksheet, esperadas: int):
+    """Tras escribir, la hoja debe tener exactamente las filas esperadas con No. Cliente y Fecha registro en orden."""
+    if not esperadas:
         return
-    fechas = _fechas_registro_en_hoja(worksheet)
-    bloque = fechas[inicio - FILA_INICIO_DATOS:inicio - FILA_INICIO_DATOS + cantidad]
-    if len(bloque) != cantidad or any(f is None for f in bloque):
-        raise RuntimeError(f"Tras escribir, el bloque tiene {sum(f is not None for f in bloque)} filas con Fecha registro y se esperaban {cantidad}.")
-    if bloque != sorted(bloque):
-        raise RuntimeError("Tras escribir, la Fecha registro del bloque no quedó en orden ascendente.")
-    log.info("Validación OK: %d filas del bloque con Fecha registro en orden", cantidad)
+    col = worksheet.get(f"A{FILA_INICIO_DATOS}:C{FILA_INICIO_DATOS + esperadas}", value_render_option="UNFORMATTED_VALUE")
+    if len(col) != esperadas or any(len(f) < 3 or f[0] == "" or f[2] == "" for f in col):
+        raise RuntimeError(f"Tras escribir, la hoja tiene {len(col)} filas con datos y se esperaban {esperadas}.")
+    fechas = [_a_serie_hoja(f[2], "Fecha registro") for f in col]
+    if fechas != sorted(fechas):
+        raise RuntimeError("Tras escribir, la Fecha registro no quedó en orden ascendente.")
+    log.info("Validación OK: %d filas con Fecha registro en orden", esperadas)
 
 
 def main():
     try:
+        desde, hasta = rango_de_consulta()
+        anio = anio_ultima_renta()
         session = login_maxinet()
-        filas, desde = [], None
-        for d, h in bloques_a_refrescar():
-            filas += descargar_clientes(session, d, h)
-            desde = desde or d
-        filas.sort(key=lambda r: (r[IDX_REGISTRO], r[IDX_CLIENTE]))
+        filas = descargar_clientes(session, desde, hasta, anio)
         worksheet = conectar_sheet()
         if worksheet is None:                               # DRY_RUN y la pestaña aún no existe
-            log.info("DRY_RUN: %d filas desde %s listas para escribir.", len(filas), desde)
+            log.info("DRY_RUN: %d filas listas para escribir.", len(filas))
             return
-        r = refrescar_bloque(worksheet, filas, desde)
+        r = reemplazar_reporte(worksheet, filas, anio)
         if not os.environ.get("DRY_RUN"):
-            validar_bloque(worksheet, r["inicio"], r["despues"])
-        log.info("Automatización completada con éxito (bloque de %d clientes desde %s)", r["despues"], desde)
+            validar_reporte(worksheet, r["despues"])
+        log.info("Automatización completada con éxito (%d clientes con última renta de %d, consulta %s a %s)",
+                 r["despues"], anio, desde, hasta)
     except Exception:
         log.exception("Error en la automatización de clientes en abandono CP")
         sys.exit(1)
