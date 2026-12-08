@@ -8,3 +8,5 @@
 6. **Solo se escriben recibidos y calificados.** La columna de cierres y las fórmulas se dejan intactas; si una de las dos celdas tiene fórmula, el script se detiene.
 7. **Configuración real fuera de git.** El repositorio es público: los IDs y nombres de monday van en `private/` (local) o en un secret (Actions), y los mensajes de error y el registro no los repiten.
 8. **Registro sin cifras en Actions.** El registro de las corridas de GitHub es público; las cifras solo se imprimen en ejecuciones locales.
+9. **Detalle copiado a pestañas, no consultado desde el tablero LP.** La vista por ejecutivo necesita cada lead y oportunidad, no solo el total del mes. El Apps Script del tablero no guarda el token de monday: lee dos pestañas que esta automatización reemplaza completas en cada corrida. Así el token sigue solo en los secrets y el tablero no depende de que monday responda al abrirlo.
+10. **Las relaciones se copian como ids.** Las columnas que ligan un lead con su oportunidad se escriben como los ids ligados separados por coma, para que el tablero cruce las dos pestañas sin depender del nombre, que puede repetirse.

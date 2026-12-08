@@ -7,12 +7,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .detalle import Tabla
 from .errores import ErrorConfig
 
 CARPETA = Path(__file__).resolve().parent.parent
 RUTA_POR_DEFECTO = CARPETA / "private" / "mkt-monday-config.json"
 OBLIGATORIAS = {"tablero_id", "columna_estado", "etiqueta_califica", "columna_tipo", "tipos_incluidos"}
-OPCIONALES = {"hoja", "columna_periodo", "columna_recibidos", "columna_calificados", "primera_fila"}
+OPCIONALES = {"hoja", "columna_periodo", "columna_recibidos", "columna_calificados", "primera_fila", "detalle"}
 _LETRA_COLUMNA = re.compile(r"[A-Z]{1,3}")
 
 
@@ -30,6 +31,7 @@ class Config:
     columna_recibidos: str = "G"
     columna_calificados: str = "H"
     primera_fila: int = 4
+    detalle: tuple[Tabla, ...] = ()
 
 
 def _texto_json() -> str:
@@ -89,6 +91,40 @@ def cargar_config(texto: str | None = None) -> Config:
         if not isinstance(datos["primera_fila"], int) or isinstance(datos["primera_fila"], bool) or datos["primera_fila"] < 1:
             raise ErrorConfig("primera_fila debe ser un entero mayor que cero")
         extra["primera_fila"] = datos["primera_fila"]
+    if "detalle" in datos:
+        extra["detalle"] = _tablas_detalle(datos["detalle"], extra.get("hoja", Config.hoja))
     return Config(tablero_id=tablero_id, columna_estado=datos["columna_estado"],
                   etiqueta_califica=datos["etiqueta_califica"], columna_tipo=datos["columna_tipo"],
                   tipos_incluidos=tuple(tipos), **extra)
+
+
+def _tablas_detalle(datos, hoja_conteo: str) -> tuple[Tabla, ...]:
+    """Tablas de detalle de la configuración: una lista de objetos con tablero_id, hoja y columnas (lista
+    de pares [encabezado, id de columna]). Rechaza pestañas o encabezados repetidos y la pestaña del
+    conteo mensual, que nunca se reemplaza."""
+    if not isinstance(datos, list):
+        raise ErrorConfig("detalle debe ser una lista de tablas")
+    tablas, hojas = [], set()
+    for i, tabla in enumerate(datos, 1):
+        if not isinstance(tabla, dict) or set(tabla) != {"tablero_id", "hoja", "columnas"}:
+            raise ErrorConfig(f"la tabla {i} de detalle debe tener exactamente tablero_id, hoja y columnas")
+        try:
+            tablero_id = int(tabla["tablero_id"])
+        except (TypeError, ValueError):
+            raise ErrorConfig(f"tablero_id de la tabla {i} de detalle debe ser un número") from None
+        if tablero_id <= 0:
+            raise ErrorConfig(f"tablero_id de la tabla {i} de detalle es el valor de ejemplo")
+        hoja = tabla["hoja"]
+        if not isinstance(hoja, str) or not hoja.strip() or hoja in hojas or hoja == hoja_conteo:
+            raise ErrorConfig(f"la hoja de la tabla {i} de detalle falta, está repetida o es la del conteo")
+        hojas.add(hoja)
+        columnas = tabla["columnas"]
+        if (not isinstance(columnas, list) or not columnas
+                or not all(isinstance(c, list) and len(c) == 2 and all(isinstance(x, str) and x.strip() for x in c)
+                           for c in columnas)):
+            raise ErrorConfig(f"columnas de la tabla {i} de detalle debe ser una lista de pares [encabezado, id]")
+        titulos = [c[0] for c in columnas]
+        if len(set(titulos)) != len(titulos):
+            raise ErrorConfig(f"la tabla {i} de detalle repite encabezados")
+        tablas.append(Tabla(tablero_id=tablero_id, hoja=hoja, columnas=tuple((t, c) for t, c in columnas)))
+    return tuple(tablas)

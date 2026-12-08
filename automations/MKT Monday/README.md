@@ -10,6 +10,8 @@ Actualiza en la pestaña **MKT** del libro del tablero LP los **leads recibidos*
 
 No toca ninguna otra celda: la columna de cierres y las fórmulas quedan como están. Los meses anteriores tampoco, salvo durante los primeros 3 días de cada mes, cuando también se refresca el mes que acaba de cerrar (con los leads de sus últimos días y los que se calificaron después).
 
+Además, si la configuración trae tablas de `detalle`, copia completos los tableros de leads y de oportunidades a pestañas propias del mismo libro (una fila por elemento, con las columnas configuradas). El tablero LP las lee para la vista MKT por ejecutivo: recibidos, calificación, cotizaciones, cierres, seguimiento y origen de los leads. Esas pestañas solo las escribe esta automatización.
+
 ## Estructura
 
 ```
@@ -20,6 +22,7 @@ mkt_sync/
   monday.py             cliente de lectura de monday (reintentos, paginación)
   conteo.py             conteo de recibidos y calificados por mes
   hoja.py               búsqueda de la fila del periodo y escritura en la hoja
+  detalle.py            copia de los tableros de detalle a sus pestañas
   errores.py            errores esperados
 tests/                  pruebas sin red
 config.example.json     plantilla de la configuración
@@ -32,6 +35,8 @@ El repositorio es público, así que los IDs y nombres reales de monday no se ve
 
 - **Local:** `private/mkt-monday-config.json` (la carpeta `private/` la ignora git) o la ruta de `MKT_MONDAY_CONFIG_PATH`.
 - **GitHub Actions:** el secret `MKT_MONDAY_CONFIG_JSON`, con el mismo JSON en una sola línea.
+
+`detalle` es opcional: una lista de tablas con `tablero_id`, `hoja` (pestaña destino, distinta de la del conteo) y `columnas`, pares `[encabezado, id de columna de monday]` en el orden en que van en la pestaña. Antes de esas columnas siempre van `ID`, `Nombre`, `Creado`, `Grupo` y `Liga`. Si se agrega una columna, hay que actualizar también el secret.
 
 Variables de entorno (en `.env` local, copiado de `.env.example`, o como secrets):
 
@@ -54,7 +59,7 @@ python -m venv .venv
 .venv\Scripts\python mkt_monday_sync.py --mes 2026-09
 ```
 
-`--mes AAAA-MM` actualiza solo ese periodo; sin él se usa el mes en curso y, los primeros 3 días del mes, también el anterior. `--forzar` permite escribir 0 recibidos sobre un total mayor que cero.
+`--mes AAAA-MM` actualiza solo ese periodo; sin él se usa el mes en curso y, los primeros 3 días del mes, también el anterior. `--forzar` permite escribir 0 recibidos sobre un total mayor que cero. El detalle se copia en cada corrida normal; no se copia con `--mes` ni con `--sin-detalle`.
 
 ## Programación
 
@@ -67,6 +72,8 @@ python -m venv .venv
 - No sobrescribe una celda con fórmula.
 - No baja a cero un total que ya tiene leads, porque suele ser una lectura fallida.
 - Es idempotente: una segunda corrida sin cambios en monday no escribe nada.
+- El detalle solo reescribe pestañas creadas por esta automatización (su encabezado empieza con `ID, Nombre, Creado, Grupo, Liga`); una pestaña ajena con el mismo nombre se deja intacta y la corrida termina con error.
+- El detalle no se escribe si monday devuelve un tablero vacío ni si falta una columna configurada; cada tabla falla por separado y el conteo mensual se escribe igual.
 - El registro de Actions es público, así que ahí no se imprimen cifras ni nombres de columnas o etiquetas.
 
 ## Mantenimiento
