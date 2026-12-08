@@ -122,3 +122,13 @@ def test_se_rinde_tras_los_intentos_maximos():
     c, _ = cliente(*[Resp(503)] * 8)
     with pytest.raises(ErrorMonday, match="no respondió bien"):
         c.validar(CFG)
+
+
+TODOS = Config(tablero_id=1, columna_estado="estado", etiqueta_califica="Califica")
+
+
+def test_sin_columna_de_tipo_valida_solo_el_estado_y_no_filtra():
+    c, sesion = cliente(tablero([COLUMNAS[0]]), pagina(["1", "2"]))
+    assert c.validar(TODOS) is None
+    assert [l["id"] for l in c.leer_leads(TODOS, None)] == ["1", "2"]
+    assert sesion.pedidos[1]["variables"]["filtro"] is None
