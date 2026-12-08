@@ -58,3 +58,31 @@ def test_el_ejemplo_del_repositorio_no_se_puede_usar_tal_cual():
     ejemplo = (Path(__file__).resolve().parent.parent / "config.example.json").read_text(encoding="utf-8")
     with pytest.raises(ErrorConfig):
         cargar_config(ejemplo)
+
+
+DETALLE = [{"tablero_id": 7, "hoja": "LEADS", "columnas": [["Estado", "estado"], ["Ejecutivo", "persona"]]}]
+
+
+def test_acepta_tablas_de_detalle():
+    cfg = cargar_config(texto(detalle=DETALLE))
+    assert cfg.detalle[0].tablero_id == 7 and cfg.detalle[0].columnas == (("Estado", "estado"), ("Ejecutivo", "persona"))
+    assert cargar_config(texto()).detalle == ()
+
+
+@pytest.mark.parametrize("detalle", [
+    {"tablero_id": 7},
+    [{**DETALLE[0], "tablero_id": 0}],
+    [{**DETALLE[0], "hoja": "MKT"}],
+    DETALLE + DETALLE,
+    [{**DETALLE[0], "columnas": []}],
+    [{**DETALLE[0], "columnas": [["Estado", "a"], ["Estado", "b"]]}],
+    [{**DETALLE[0], "extra": 1}],
+])
+def test_rechaza_detalle_invalido(detalle):
+    with pytest.raises(ErrorConfig):
+        cargar_config(texto(detalle=detalle))
+
+
+def test_el_detalle_no_puede_usar_la_pestana_del_conteo_aunque_cambie_de_nombre():
+    with pytest.raises(ErrorConfig):
+        cargar_config(texto(hoja="LEADS", detalle=DETALLE))

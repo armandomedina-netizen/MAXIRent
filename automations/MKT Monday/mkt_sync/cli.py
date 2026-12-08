@@ -11,7 +11,8 @@ from dotenv import load_dotenv
 
 from .config import CARPETA, cargar_config
 from .conteo import ZONA, contar_mes, periodos_a_actualizar
-from .errores import ErrorConfig, ErrorHoja, ErrorMKT
+from .detalle import escribir, filas, leer_tablero
+from .errores import ErrorConfig, ErrorHoja, ErrorMKT, ErrorMonday
 from .hoja import Resultado, abrir_libro, actualizar_mes
 from .monday import VERSION_API_POR_DEFECTO, ClienteMonday
 
@@ -46,6 +47,26 @@ def _informar(anio: int, mes: int, resultado: Resultado, simulado: bool) -> None
                  resultado.antes[0], resultado.despues[0], resultado.antes[1], resultado.despues[1], accion)
 
 
+def _copiar_detalle(cliente, libro, cfg, simular: bool) -> bool:
+    """Copia cada tablero de detalle a su pestaña. Cada tabla se procesa por separado: si una falla, las
+    demás se escriben de todos modos. Devuelve si hubo alguna falla."""
+    fallo = False
+    for tabla in cfg.detalle:
+        try:
+            valores = filas(leer_tablero(cliente, tabla), tabla)
+            escrito = escribir(libro, tabla.hoja, valores, simular=simular)
+        except (ErrorMonday, ErrorHoja) as e:
+            log.error("Detalle %s: %s", tabla.hoja, e)
+            fallo = True
+            continue
+        accion = "simulado (no se escribió)" if simular else ("actualizado" if escrito else "sin cambios")
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            log.info("Detalle %s: %s", tabla.hoja, accion)
+        else:
+            log.info("Detalle %s: %d filas; %s", tabla.hoja, len(valores) - 1, accion)
+    return fallo
+
+
 def main(argv: list[str] | None = None) -> int:
     """Punto de entrada: devuelve 0 si la hoja quedó al día y 1 si algo falló. Los periodos se procesan
     uno a uno: si la fila de uno falla, el otro se escribe de todos modos y el código de salida es 1."""
@@ -53,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mes", help="único periodo a actualizar como AAAA-MM; por defecto el mes en curso (hora CDMX) "
                                   "y, los primeros días del mes, también el anterior")
     ap.add_argument("--simular", action="store_true", help="calcula y muestra los valores sin escribir en la hoja")
+    ap.add_argument("--sin-detalle", action="store_true", help="no copia el detalle de leads y oportunidades")
     ap.add_argument("--forzar", action="store_true", help="permite escribir 0 leads sobre un total mayor que cero")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -76,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
                 fallo = True
                 continue
             _informar(anio, mes, resultado, args.simular)
+        if not args.sin_detalle and not args.mes:
+            fallo = _copiar_detalle(cliente, libro, cfg, args.simular) or fallo
     except ErrorMKT as e:
         log.error("Error: %s", e)
         return 1

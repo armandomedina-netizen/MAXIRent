@@ -8,5 +8,12 @@
   "columna_periodo": "F",
   "columna_recibidos": "G",
   "columna_calificados": "H",
-  "primera_fila": 4
+  "primera_fila": 4,
+  "detalle": [
+    {
+      "tablero_id": 0,
+      "hoja": "PESTANA_DE_DETALLE",
+      "columnas": [["Encabezado en la hoja", "ID_COLUMNA_DE_MONDAY"]]
+    }
+  ]
 }
