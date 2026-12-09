@@ -11,7 +11,7 @@ def _col(letras: str) -> int:
 
 
 def fila_reporte(folio, fecha_registro="2026-03-05", **extra):
-    """Fila como la entrega Maxinet: 32 celdas, con el enlace HTML al inicio y 'None' donde no hay dato.
+    """Fila como la entrega Maxinet: 33 celdas, con el enlace HTML al inicio y 'None' donde no hay dato.
     Los datos de contacto son ficticios (example.com / 8100000000)."""
     f = ["None"] * m.ANCHO_REPORTE
     f[0] = f'<a href="lp-prospecto-expediente.php?Id={folio}" >Ver Expediente</a>'
@@ -26,7 +26,7 @@ def fila_reporte(folio, fecha_registro="2026-03-05", **extra):
 
 
 def fila_hoja(folio, fecha_registro="2026-03-05", **extra):
-    """Fila de la pestaña (31 columnas, tipada) tal como la dejaría una corrida anterior."""
+    """Fila de la pestaña (32 columnas, tipada) tal como la dejaría una corrida anterior."""
     return m.a_fila_hoja(m.normalizar_filas([fila_reporte(folio, fecha_registro, **extra)])[0])
 
 

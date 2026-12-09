@@ -30,13 +30,15 @@ def _filas(*folios, **extra):
 
 
 # ---------------------------------------------------------------- forma de la tabla
-def test_la_tabla_tiene_32_celdas_y_la_hoja_31_columnas_en_el_orden_pedido():
-    assert m.ANCHO_REPORTE == 32 and len(m.ENCABEZADO) == 31
-    assert m.ENCABEZADO[0] == "Folio" and m.ENCABEZADO[-1] == "Teléfono(Contacto)"
+def test_la_tabla_tiene_33_celdas_y_la_hoja_32_columnas_en_el_orden_pedido():
+    assert m.ANCHO_REPORTE == 33 and len(m.ENCABEZADO) == 32
+    assert m.ENCABEZADO[0] == "Folio" and m.ENCABEZADO[-1] == "Último Acuerdo - Comentarios"
     assert "" not in m.ENCABEZADO
     assert m.ENCABEZADO[:6] == ["Folio", "Ejecutivo", "Fecha Registro", "Nombre", "Razón Social", "Validación CXC"]
-    assert m.ENCABEZADO[26:] == ["Nombre(Compras)", "Email(Compras)", "Teléfono(Compras)", "Email(Contacto)", "Teléfono(Contacto)"]
-    assert m.ULT_COL == "AE"
+    assert m.ENCABEZADO[26:] == ["Nombre(Compras)", "Email(Compras)", "Teléfono(Compras)", "Email(Contacto)", "Teléfono(Contacto)",
+                                 "Último Acuerdo - Comentarios"]
+    assert m.ENCABEZADO_ANTERIOR == m.ENCABEZADO[:31] and m.ENCABEZADO_ANTERIOR[-1] == "Teléfono(Contacto)"
+    assert m.ULT_COL == "AF"
     assert m.FECHA | m.FECHA_HORA | m.NUMEROS <= set(m.ENCABEZADO)
 
 
@@ -52,9 +54,9 @@ def test_texto_quita_html_entidades_y_none():
     assert m._texto(None) == "" and m._texto("None") == "" and m._texto("  ") == ""
 
 
-def test_normalizar_limpia_las_32_celdas():
+def test_normalizar_limpia_las_33_celdas():
     fila = _limpias(fila_reporte(6013))[0]
-    assert len(fila) == 32 and fila[0] == "Ver Expediente"
+    assert len(fila) == 33 and fila[0] == "Ver Expediente"
     assert fila[m.COLUMNAS_REPORTE.index("Teléfono(Contacto)")] == "81 0000 0000"       # sin espacios sobrantes
     assert fila[m.COLUMNAS_REPORTE.index("Giro")] == "SERVICIOS"
     assert fila[m.COLUMNAS_REPORTE.index("Plazo")] == ""                              # 'None' -> vacío
@@ -62,7 +64,7 @@ def test_normalizar_limpia_las_32_celdas():
 
 def test_ancho_distinto_detiene_sin_escribir():
     with pytest.raises(RuntimeError, match="cambió el ancho"):
-        m.normalizar_filas([fila_reporte(1)[:31]])
+        m.normalizar_filas([fila_reporte(1)[:32]])
     with pytest.raises(RuntimeError, match="cambió el ancho"):
         m.normalizar_filas([fila_reporte(1) + ["x"]])
 
@@ -107,9 +109,9 @@ def test_vacio_sigue_vacio():
     assert all(m._valor(n, "") == "" for n in ("Folio", "Fecha Registro", "Fecha Validación CXC", "Giro"))
 
 
-def test_fila_de_la_hoja_tiene_31_columnas_y_conserva_el_contacto():
+def test_fila_de_la_hoja_tiene_32_columnas_y_conserva_el_contacto():
     fila = fila_hoja(6013)
-    assert len(fila) == 31 and fila[0] == 6013 and fila[2] == SERIE_5_MAR
+    assert len(fila) == 32 and fila[0] == 6013 and fila[2] == SERIE_5_MAR
     assert "contacto@example.com" in fila and "81 0000 0000" in fila
 
 
@@ -155,7 +157,7 @@ def test_primera_corrida_crea_la_pestana_y_la_escribe_tipada():
     hoja = libro.worksheet("EXPEDIENTES LP")
     assert libro.creadas == ["EXPEDIENTES LP"]
     rango, valores, modo = hoja.escrituras[0]
-    assert rango == "A1:AE4" and modo == "RAW" and valores[0] == m.ENCABEZADO and len(valores) == 4
+    assert rango == "A1:AF4" and modo == "RAW" and valores[0] == m.ENCABEZADO and len(valores) == 4
     assert hoja.celdas[1][0] == 10 and hoja.celdas[1][2] == SERIE_5_MAR
     assert (r["antes"], r["despues"], r["altas"], r["bajas"]) == (0, 3, 3, 0)
 
@@ -171,7 +173,7 @@ def test_deja_la_fecha_de_actualizacion_fuera_de_los_datos():
     libro = Libro([])
     m.refrescar(None, libro, "EXPEDIENTES LP", _filas(1))
     rango, valores, _ = libro.worksheet("EXPEDIENTES LP").escrituras[1]
-    assert rango == "AG1:AG2" and valores[0] == ["ACTUALIZADO (hora CDMX)"]
+    assert rango == "AH1:AH2" and valores[0] == ["ACTUALIZADO (hora CDMX)"]
 
 
 def test_aplica_formatos_de_fecha_y_congela_el_encabezado():
@@ -188,7 +190,7 @@ def test_cuenta_altas_bajas_y_cambios_y_limpia_lo_que_sobra():
     nuevas = [fila_hoja(1), fila_hoja(2, **{"Validación CXC": "RECHAZADO"}), fila_hoja(5, Giro="SERVICIOS"), fila_hoja(6)]
     r = m.refrescar(hoja, hoja.spreadsheet, hoja.title, nuevas)
     assert (r["antes"], r["despues"], r["altas"], r["bajas"], r["cambios"]) == (5, 4, 1, 2, 2)
-    assert hoja.limpiezas == ["A6:AE6"]                      # la hoja tenía 5 expedientes y ahora hay 4
+    assert hoja.limpiezas == ["A6:AF6"]                      # la hoja tenía 5 expedientes y ahora hay 4
     assert [f[0] for f in hoja.celdas[1:5]] == [1, 2, 5, 6]
 
 
@@ -300,3 +302,48 @@ def test_no_reintenta_errores_que_no_son_de_cuota():
 def test_si_la_cuota_no_cede_falla_al_agotar_los_intentos():
     with pytest.raises(gspread.exceptions.APIError):
         m._con_reintento(lambda: (_ for _ in ()).throw(_error(429)), intentos=3)
+
+
+# ---------------------------------------------------------------- columna "Último Acuerdo - Comentarios" (2026-12-08)
+def test_la_columna_nueva_llega_a_la_hoja_como_texto():
+    f = fila_hoja(7, **{"Último Acuerdo - Comentarios": " Se acordó revisar el viernes "})
+    assert f[-1] == "Se acordó revisar el viernes"                              # texto, sin espacios sobrantes
+
+
+def _hoja_de_31_columnas(*folios):
+    """La pestaña como la dejaba la versión anterior: 31 columnas, AF libre y el sello en AG."""
+    filas = [[*m.ENCABEZADO_ANTERIOR, "", "ACTUALIZADO (hora CDMX)"]]
+    for k, i in enumerate(folios):
+        filas.append([*fila_hoja(i)[:31], "", "2026-12-08 15:17" if k == 0 else ""])
+    return HojaFalsa(filas)
+
+
+def test_una_hoja_de_31_columnas_se_migra_sin_detenerse(caplog):
+    caplog.set_level("INFO")
+    hoja = _hoja_de_31_columnas(1, 2, 3)
+    r = m.refrescar(hoja, hoja.spreadsheet, hoja.title, [fila_hoja(i, **{"Último Acuerdo - Comentarios": "OK"}) for i in (1, 2, 3)])
+    assert (r["antes"], r["despues"]) == (3, 3)
+    assert hoja.celdas[0][:32] == m.ENCABEZADO and hoja.celdas[1][31] == "OK"
+    assert "columnas anteriores" in caplog.text
+
+
+def test_la_migracion_recorre_el_sello_y_limpia_el_viejo():
+    hoja = _hoja_de_31_columnas(1, 2)
+    m.refrescar(hoja, hoja.spreadsheet, hoja.title, _filas(1, 2))
+    assert "AG1:AG2" in hoja.limpiezas
+    assert hoja.celdas[0][32] == "" and hoja.celdas[1][32] == ""              # AG quedó libre, como separador
+    assert hoja.celdas[0][33] == "ACTUALIZADO (hora CDMX)" and hoja.celdas[1][33]  # el sello nuevo está en AH
+
+
+def test_una_hoja_ya_migrada_no_limpia_el_sello():
+    hoja = _hoja_con(*_filas(1, 2))
+    m.refrescar(hoja, hoja.spreadsheet, hoja.title, _filas(1, 2))
+    assert not any(r.startswith("AG") for r in hoja.limpiezas)
+
+
+def test_un_encabezado_distinto_sigue_deteniendo_la_corrida():
+    hoja = _hoja_de_31_columnas(1)
+    hoja.celdas[0][3] = "Contacto"                                              # alguien movió una columna
+    with pytest.raises(RuntimeError, match="encabezado distinto"):
+        m.refrescar(hoja, hoja.spreadsheet, hoja.title, _filas(1))
+    assert hoja.escrituras == []

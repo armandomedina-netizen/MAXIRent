@@ -29,3 +29,13 @@ Los expedientes "Cerrados" (`Estatus=0`) sólo salen con un rango de fechas y no
 - La pestaña se crea sola en la primera corrida (por eso el secret `WORKSHEET_EXPEDIENTES_LP` es opcional y sólo acepta el nombre).
 - La ventana de 8:30 y el disparo cada hora están en el Vigilante; la guardia de actualización no cubre esta pestaña (cambio aparte).
 - Para conservar también los cerrados habría que pedir `Estatus=0` con un rango de fechas y unirlos a la tabla; no se hizo porque la vista pedida es la activa.
+
+## Actualización 2026-12-09: Maxinet agregó "Último Acuerdo - Comentarios"
+
+El 2026-12-08, después de la corrida de las 15:16 (hora CDMX), Maxinet agregó una columna al final de la tabla: **Último Acuerdo - Comentarios** (texto libre; 222 de 354 expedientes la traen). La tabla pasó a 33 celdas (el botón y 32 columnas) y la salvaguarda de ancho detuvo las corridas desde las 16:16 sin escribir nada, como está previsto; la pestaña se quedó con los datos del 2026-12-08 15:17.
+
+Decisión:
+
+1. **Se incorpora la columna** como la 32.ª y última (AF); el rango de datos pasa de `A:AE` a `A:AF`. Se copia como texto, igual que el resto.
+2. **El sello `ACTUALIZADO (hora CDMX)` se recorre de AG a AH**, para conservar la columna libre que lo separa de los datos. En la primera corrida con la columna nueva se detecta la pestaña de 31 columnas (encabezado anterior con AF vacía), se acepta como migración, se limpia el sello viejo de `AG1:AG2` y se escribe el nuevo en `AH1:AH2`. Cualquier otro cambio de encabezado sigue deteniendo la corrida.
+3. Se revisaron las demás pestañas de la Base LP (primeras 80 filas, columnas A:AZ): ninguna fórmula cita `EXPEDIENTES LP`. Quien lea el sello fuera de la Base debe apuntar a AH1:AH2.
