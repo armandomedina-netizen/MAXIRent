@@ -6,7 +6,7 @@ Endpoint confirmado a partir del JS real de Maxinet (lp-prospeccion-expedientes.
     Login:  POST {MAXINET_BASE_URL}/includes/users/AccessValidate.php
     Datos:  POST {MAXINET_BASE_URL}/includes/prospeccion/expedientesData.php
             body: Criterio, Estatus, Desde, Hasta, valueCriterio (los mismos campos del filtro de la página)
-            respuesta: {"data": [[32 celdas HTML], ...]} o {"data": ""} si no hay filas.
+            respuesta: {"data": [[33 celdas HTML], ...]} o {"data": ""} si no hay filas.
     La página, al abrirse sin tocar el filtro, manda Criterio=ESTATUS, Estatus=1 ("Pendientes") y el resto vacío:
     ésa es la tabla que se copia, sin filtros. Con parámetros vacíos el servidor responde {"data": ""}. Los
     expedientes "Cerrados" (Estatus=0) sólo salen con un rango de fechas y no están en esa vista.
@@ -15,7 +15,7 @@ Qué contiene la pestaña: la tabla tal como viene en Maxinet. En cada corrida s
 `append`: no hay duplicados ni estatus viejos); un expediente que Maxinet deja de mostrar como pendiente sale de la
 hoja. Se conserva el orden en que Maxinet entrega las filas.
 
-Columnas: las 32 celdas de la tabla menos la primera (el botón "Ver Expediente"): quedan las 31 columnas con los
+Columnas: las 33 celdas de la tabla menos la primera (el botón "Ver Expediente"): quedan las 32 columnas con los
 nombres del reporte, incluidos los datos de contacto. Folio va como número y las fechas con hora como número de
 serie; todo lo demás se copia como texto, sin interpretarlo, con value_input_option=RAW. "Fecha Facturación" NO es
 una fecha en Maxinet (trae un número de día) y se deja tal cual.
@@ -68,9 +68,11 @@ COLUMNAS_REPORTE = [
     "Presentación con cliente", "Fecha de la presentación",
     "No. Cliente Prohire", "Fecha Facturación", "Plazo", "Plazo Renta", "Plazo Crédito",
     "Nombre(Compras)", "Email(Compras)", "Teléfono(Compras)", "Email(Contacto)", "Teléfono(Contacto)",
+    "Último Acuerdo - Comentarios",                        # agregada por Maxinet el 2026-12-08 (al final de la tabla)
 ]
-ANCHO_REPORTE = len(COLUMNAS_REPORTE)                      # 32
-ENCABEZADO = COLUMNAS_REPORTE[1:]                          # las 31 columnas de la hoja
+ANCHO_REPORTE = len(COLUMNAS_REPORTE)                      # 33
+ENCABEZADO = COLUMNAS_REPORTE[1:]                          # las 32 columnas de la hoja
+ENCABEZADO_ANTERIOR = ENCABEZADO[:-1]                      # las 31 de antes de esa columna: una hoja así se migra sola
 
 FECHA = {"Fecha Registro"}
 FECHA_HORA = {"Fecha Validación CXC", "Fecha Validación Mtto", "Fecha Validación Postventa",
@@ -154,7 +156,7 @@ def _texto(v) -> str:
 
 
 def normalizar_filas(filas: list[list]) -> list[list[str]]:
-    """Las 32 celdas de cada fila ya limpias. Un ancho distinto, columnas que no cuadran (Folio sin forma de
+    """Las 33 celdas de cada fila ya limpias. Un ancho distinto, columnas que no cuadran (Folio sin forma de
     número, Fecha Registro sin forma de fecha) o un Folio repetido detienen la corrida SIN escribir nada."""
     anchos = {len(f) for f in filas}
     if anchos - {ANCHO_REPORTE}:
@@ -208,7 +210,7 @@ def _valor(nombre: str, texto: str):
 
 
 def a_fila_hoja(fila: list[str]) -> list:
-    """Las 31 columnas de la hoja, tipadas, a partir de las 32 limpias."""
+    """Las 32 columnas de la hoja, tipadas, a partir de las 33 limpias."""
     return [_valor(ENCABEZADO[k], fila[k + 1]) for k in range(len(ENCABEZADO))]
 
 
@@ -217,7 +219,7 @@ def _col_a1(n: int) -> str:
     return gspread.utils.rowcol_to_a1(1, n)[:-1]
 
 
-ULT_COL = _col_a1(len(ENCABEZADO))                          # "AE"
+ULT_COL = _col_a1(len(ENCABEZADO))                          # "AF"
 
 
 def nombre_hoja() -> str:
@@ -313,7 +315,12 @@ def _formatos(hoja, filas_hoja: int) -> list:
 def refrescar(hoja, libro, nombre: str, filas: list[list]) -> dict:
     """Reescribe la pestaña con la tabla de Maxinet. `hoja` es None si todavía no existe."""
     encabezado, viejas = _leer_hoja(hoja)
-    if encabezado and [str(h).strip() for h in encabezado[:len(ENCABEZADO)]] != ENCABEZADO:
+    actual = [str(h).strip() for h in encabezado[:len(ENCABEZADO)]]
+    migracion = actual in (ENCABEZADO_ANTERIOR, ENCABEZADO_ANTERIOR + [""])     # hoja de 31 columnas: se completa la nueva
+    if migracion:
+        log.info("La hoja trae las %d columnas anteriores: se agrega %r y el sello se recorre una columna a la derecha",
+                 len(ENCABEZADO_ANTERIOR), ENCABEZADO[-1])
+    if encabezado and actual != ENCABEZADO and not migracion:
         raise RuntimeError(
             f"La pestaña {nombre} tiene un encabezado distinto al esperado (alguien movió o cambió columnas); "
             f"no se escribió nada. Revisar la hoja o ajustar COLUMNAS_REPORTE.")
@@ -336,6 +343,9 @@ def refrescar(hoja, libro, nombre: str, filas: list[list]) -> dict:
     if ultima_vieja > ultima:                               # la hoja quedó más corta: limpiar lo que sobra
         _con_reintento(lambda: hoja.batch_clear([f"A{ultima + 1}:{ULT_COL}{ultima_vieja}"]))
     ahora = dt.datetime.now(ZONA).strftime("%Y-%m-%d %H:%M")
+    if migracion:                                           # el sello viejo quedó en la columna que ahora separa los datos
+        viejo = _col_a1(len(ENCABEZADO) + 1)
+        _con_reintento(lambda: hoja.batch_clear([f"{viejo}1:{viejo}2"]))
     col = _col_a1(COL_ESTADO)
     _con_reintento(lambda: hoja.update(
         range_name=f"{col}1:{col}2", value_input_option="RAW", values=[["ACTUALIZADO (hora CDMX)"], [ahora]]))
