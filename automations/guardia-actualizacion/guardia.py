@@ -55,7 +55,8 @@ ALIAS_PESTANAS = {"UNIDADES CP": ("REPORTE FLOTA CP",), "DETALLE": ("GRAFICOS",)
 # Pestañas de las que dependen nuestras automatizaciones: si ya no existen o traen celdas con error, la guardia falla
 PESTANAS_CRITICAS = ("FLOTA CP", "UNIDADES CP", "UTILIZACION TODOS LOS GRUPO", "UTILIZACION POR GRUPO")
 # Pestañas de Nuvia que sólo se vigilan por si traen errores: si ella las elimina o renombra, se anota y no falla
-PESTANAS_OPCIONALES = ("DETALLE", "GRAFICAS", "Bitácora Entregas / Recolecciones CP", "Ticket Sac/Maxiemergencia", "BITACORA CP", "BITACORA CP Mes Corriente")
+PESTANAS_OPCIONALES = ("DETALLE", "GRAFICAS", "Bitácora Entregas / Recolecciones CP", "BITACORA CP", "BITACORA CP Mes Corriente")
+# "Ticket Sac/Maxiemergencia" ya no se vigila (7-dic): su IMPORTRANGE perdió el libro de origen (#REF!) y la pestaña se conserva sin alimentar
 PESTANAS_SIN_ERRORES = PESTANAS_CRITICAS + PESTANAS_OPCIONALES
 NO_ENCONTRADA = "no se encontró la pestaña (¿la renombraron?)"
 ERROR_CELDA = re.compile(r"^#(REF!|N/A|VALUE!|NAME\?|ERROR!|DIV/0!)|^Please use")
