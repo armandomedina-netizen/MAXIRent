@@ -22,7 +22,9 @@ clientes; sólo nombres, conteos y fechas.
 
 Variables de entorno: las de las automatizaciones de CP (MAXINET_*, GOOGLE_CREDS_PATH,
 SPREADSHEET_ID_CLIENTES_NUEVOS, SPREADSHEET_ID_TABLERO_CP y los WORKSHEET_*), y GITHUB_TOKEN con permiso
-actions:write más GITHUB_REPOSITORY para relanzar. Opcional: SIN_RELANZAR=1 (sólo verifica).
+actions:write más GITHUB_REPOSITORY para relanzar. Opcional: SIN_RELANZAR=1 (sólo verifica) y
+GUARDIA_HORA_DATOS_TABLERO=HH:MM (hora de CDMX antes de la cual aún no se espera que FLOTA CP traiga los datos del día;
+por defecto 08:30, cuando termina el sync matutino).
 """
 import os
 import re
@@ -49,6 +51,9 @@ SONDEO_SEG = 15
 # queda, y lo que no alcance se reporta como "no verificado" en el resumen. Así una guardia lenta (cuota de Google Sheets,
 # Maxinet lento) termina con su informe en vez de que GitHub la cancele sin decir nada (2-dic: 45 min y 1 sola línea de log).
 PRESUPUESTO_TOTAL_SEG = 38 * 60
+# GitHub llega a retrasar el cron de respaldo hasta ~14 h (13 y 14-dic: corrió de madrugada). Antes de esta hora de CDMX el
+# sync matutino aún no carga los datos del día en FLOTA CP, así que verlos atrasados no es una falla: se informa "aún no".
+HORA_DATOS_TABLERO_DEFECTO = "08:30"
 _INICIO = time.monotonic()
 # Nuvia renombra pestañas de nuestro Tablero: se acepta el nombre de siempre o el que ya se le conoce
 ALIAS_PESTANAS = {"UNIDADES CP": ("REPORTE FLOTA CP",), "DETALLE": ("GRAFICOS",)}
@@ -138,12 +143,12 @@ CIERRE = Revision("Cierre diario del Tablero", "tablero-cp-cierre-diario", "cier
 @dataclass
 class Resultado:
     nombre: str
-    estado: str           # ok | recuperado | pendiente | sin datos | no verificado
+    estado: str           # ok | recuperado | pendiente | sin datos | no verificado | aún no
     detalle: str = ""
 
     @property
     def bien(self) -> bool:
-        return self.estado in ("ok", "recuperado")
+        return self.estado in ("ok", "recuperado", "aún no")
 
 
 # ---------------------------------------------------------------- ejecución real
@@ -249,12 +254,27 @@ def _detalle_sin_foto(dias: list) -> str:
             f"pedir a Sistemas de Maxinet que la regeneren (el cierre las llena solo en la siguiente corrida)")
 
 
-def revisar_tablero(ayer: dt.date, ejecutar=ejecutar_en_seco, relanzar=relanzar_workflow) -> list:
-    """FLOTA CP con la fecha de ayer y cierre diario al día."""
+def hora_datos_tablero() -> dt.time:
+    """Hora de CDMX a partir de la cual se exige que FLOTA CP traiga los datos del día (configurable)."""
+    texto = os.environ.get("GUARDIA_HORA_DATOS_TABLERO", HORA_DATOS_TABLERO_DEFECTO)
+    try:
+        return dt.time.fromisoformat(texto)
+    except ValueError:
+        log.warning("GUARDIA_HORA_DATOS_TABLERO=%r no es una hora HH:MM; se usa %s", texto, HORA_DATOS_TABLERO_DEFECTO)
+        return dt.time.fromisoformat(HORA_DATOS_TABLERO_DEFECTO)
+
+
+def revisar_tablero(ayer: dt.date, ejecutar=ejecutar_en_seco, relanzar=relanzar_workflow, ahora=None) -> list:
+    """FLOTA CP con la fecha de ayer y cierre diario al día. `ahora` (hora de CDMX) sólo se pasa en las pruebas."""
+    ahora = ahora or dt.datetime.now(ZONA)
     codigo, salida = ejecutar(CIERRE)
     estado = leer_cierre(salida)
     if not estado:
         return [Resultado(CIERRE.nombre, "no verificado", f"no se pudo leer la corrida en seco (código {codigo})")]
+    if estado["fecha"] != ayer and ahora.time() < hora_datos_tablero():
+        aviso = f"FLOTA CP trae {estado['fecha']}; son las {ahora:%H:%M} (CDMX) y el sync matutino aún no carga los datos de {ayer}"
+        return [Resultado("Datos del día en el Tablero", "aún no", aviso),
+                Resultado(CIERRE.nombre, "aún no", "se revisa cuando FLOTA CP tenga los datos del día (la guardia de las 10:30 lo comprueba)")]
     if estado["fecha"] != ayer:
         return [Resultado("Datos del día en el Tablero", "sin datos", f"FLOTA CP trae {estado['fecha']} y se esperaba {ayer}"),
                 Resultado(CIERRE.nombre, "no verificado", "no se revisa mientras FLOTA CP no tenga los datos del día")]
@@ -290,7 +310,7 @@ def revisar_errores(contar=contar_errores_tablero) -> Resultado:
 
 
 def resumen(resultados: list) -> str:
-    marcas = {"ok": "OK         ", "recuperado": "RECUPERADO ", "pendiente": "PENDIENTE  ", "sin datos": "SIN DATOS  ", "no verificado": "NO VERIFICADO"}
+    marcas = {"ok": "OK         ", "recuperado": "RECUPERADO ", "pendiente": "PENDIENTE  ", "sin datos": "SIN DATOS  ", "no verificado": "NO VERIFICADO", "aún no": "AÚN NO     "}
     return "\n".join(f"{marcas[r.estado]} {r.nombre}" + (f" — {r.detalle}" if r.detalle else "") for r in resultados)
 
 

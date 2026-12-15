@@ -137,15 +137,47 @@ def test_cada_automatizacion_tiene_su_lector_y_su_workflow():
 
 
 # ---------------------------------------------------------------- el Tablero
+TARDE = dt.datetime(2026, 10, 26, 10, 30, tzinfo=g.ZONA)
+MADRUGADA = dt.datetime(2026, 10, 26, 0, 45, tzinfo=g.ZONA)
+
+
 def test_tablero_al_dia():
-    out = g.revisar_tablero(AYER, Ejecutor(CIERRE_AL_DIA), Relanzador())
+    out = g.revisar_tablero(AYER, Ejecutor(CIERRE_AL_DIA), Relanzador(), TARDE)
     assert [r.estado for r in out] == ["ok", "ok"]
 
 
 def test_tablero_sin_los_datos_del_dia_no_se_relanza_el_cierre():
     rel = Relanzador()
-    out = g.revisar_tablero(dt.date(2026, 10, 26), Ejecutor(CIERRE_AL_DIA), rel)
+    out = g.revisar_tablero(dt.date(2026, 10, 26), Ejecutor(CIERRE_AL_DIA), rel, TARDE)
     assert out[0].estado == "sin datos" and "2026-10-25" in out[0].detalle and rel.llamadas == []
+
+
+def test_tablero_antes_de_la_hora_del_sync_no_es_falla(monkeypatch):
+    monkeypatch.delenv("GUARDIA_HORA_DATOS_TABLERO", raising=False)
+    rel = Relanzador()
+    out = g.revisar_tablero(dt.date(2026, 10, 26), Ejecutor(CIERRE_AL_DIA), rel, MADRUGADA)
+    assert [r.estado for r in out] == ["aún no", "aún no"] and all(r.bien for r in out) and rel.llamadas == []
+    assert "00:45" in out[0].detalle and "AÚN NO" in g.resumen(out)
+
+
+def test_tablero_despues_de_la_hora_sin_datos_si_falla(monkeypatch):
+    monkeypatch.delenv("GUARDIA_HORA_DATOS_TABLERO", raising=False)
+    out = g.revisar_tablero(dt.date(2026, 10, 26), Ejecutor(CIERRE_AL_DIA), Relanzador(), TARDE)
+    assert out[0].estado == "sin datos" and not out[0].bien
+
+
+def test_la_hora_del_sync_es_configurable(monkeypatch):
+    monkeypatch.setenv("GUARDIA_HORA_DATOS_TABLERO", "12:00")
+    assert g.hora_datos_tablero() == dt.time(12, 0)
+    out = g.revisar_tablero(dt.date(2026, 10, 26), Ejecutor(CIERRE_AL_DIA), Relanzador(), TARDE)
+    assert out[0].estado == "aún no"
+    monkeypatch.setenv("GUARDIA_HORA_DATOS_TABLERO", "basura")
+    assert g.hora_datos_tablero() == dt.time(8, 30)
+
+
+def test_antes_de_la_hora_pero_con_los_datos_del_dia_se_revisa_normal():
+    out = g.revisar_tablero(AYER, Ejecutor(CIERRE_AL_DIA), Relanzador(), MADRUGADA)
+    assert [r.estado for r in out] == ["ok", "ok"]
 
 
 def test_tablero_con_cierre_pendiente_se_relanza_y_se_recupera():
@@ -166,7 +198,7 @@ def test_leer_cierre_reconoce_los_dias_sin_foto_de_maxinet():
 
 def test_tablero_con_un_dia_sin_foto_avisa_y_no_relanza_el_cierre():
     rel = Relanzador("success")
-    out = g.revisar_tablero(AYER, Ejecutor(CIERRE_SIN_FOTO), rel)
+    out = g.revisar_tablero(AYER, Ejecutor(CIERRE_SIN_FOTO), rel, TARDE)
     assert [r.estado for r in out] == ["ok", "pendiente"] and rel.llamadas == []
     assert "2026-10-21" in out[-1].detalle and "Maxinet" in out[-1].detalle and not out[-1].bien
 
