@@ -185,9 +185,9 @@ def login_maxinet() -> requests.Session:
     contrasena = os.environ["MAXINET_PASS"]
 
     session = requests.Session()
-    resp = session.post(
-        f"{base_url}/includes/users/AccessValidate.php",
-        data={"email": usuario, "password": contrasena},
+    resp = _post_con_reintentos(
+        session, f"{base_url}/includes/users/AccessValidate.php",
+        {"email": usuario, "password": contrasena},
     )
     data = _parse_json_bom(resp)
     if data.get("respuesta") == "error":
@@ -959,9 +959,9 @@ FILA_VOR_PREVENTIVO_FORANEO = 55
 def descargar_vor_cliente(session: requests.Session, fecha_str: str) -> list:
     """Pide al endpoint de VOR Cliente todos los registros de una fecha."""
     base_url = os.environ["MAXINET_BASE_URL"].rstrip("/")
-    resp = session.post(
-        f"{base_url}/includes/flotaLP/historico-vor-cliente-data.php",
-        data={"Fecha": fecha_str},
+    resp = _post_con_reintentos(
+        session, f"{base_url}/includes/flotaLP/historico-vor-cliente-data.php",
+        {"Fecha": fecha_str},
     )
     payload = _parse_json_bom(resp)
     return payload["data"]
@@ -2446,8 +2446,9 @@ TOLERANCIA_REVISION = 0.00005  # el Sheet guarda la fracción con 4 decimales
 
 
 def _post_con_reintentos(session: requests.Session, url: str, data: dict, intentos: int = 3):
-    """Maxinet a veces corta la conexión (ConnectionResetError, visto el
-    2026-10-02); un reintento corto suele bastar."""
+    """Maxinet a veces corta la conexión (ConnectionResetError el 2026-10-02; RemoteDisconnected el 2026-12-11 en
+    VOR Cliente, que tiró la corrida completa). Un reintento corto suele bastar. Sólo se usa con consultas de lectura
+    (reportes y el inicio de sesión), por lo que repetirlas no duplica nada."""
     for n in range(1, intentos + 1):
         try:
             return session.post(url, data=data, timeout=120)
