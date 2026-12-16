@@ -53,6 +53,7 @@ conservar. No adivinarla; por ahora sólo se avisa en el log.
 import os
 import sys
 import json
+import time
 import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -70,6 +71,8 @@ load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("maxinet_query_sync")
+
+TIMEOUT_MAXINET_SEG = 120   # tiempo máximo de espera por cada consulta a Maxinet
 
 # Mismo orden de columnas confirmado en el HTML real de
 # reporte-cargo-de-reservas.php (sin columna de acciones al inicio)
@@ -95,6 +98,21 @@ def _parse_json_bom(resp: requests.Response):
         raise
 
 
+def _post_con_reintentos(session: requests.Session, url: str, data: dict, intentos: int = 3):
+    """Sin tiempo límite, una consulta que Maxinet no contesta deja la corrida colgada hasta que
+    GitHub la cancela (15 min; el 2026-12-16 a las 13:39 el reporte no respondió tras el login).
+    Con 120 s de límite y reintentos, un corte breve se recupera y uno largo falla pronto con un
+    error claro. Sólo se usa con consultas de lectura, por lo que repetirlas no duplica nada."""
+    for n in range(1, intentos + 1):
+        try:
+            return session.post(url, data=data, timeout=TIMEOUT_MAXINET_SEG)
+        except (requests.ConnectionError, requests.Timeout):
+            if n == intentos:
+                raise
+            log.warning("Maxinet no respondió (intento %d de %d); reintentando", n, intentos)
+            time.sleep(5 * n)
+
+
 def login_maxinet() -> requests.Session:
     """Inicia sesión en Maxinet y devuelve una sesión con la cookie válida."""
     base_url = os.environ["MAXINET_BASE_URL"].rstrip("/")
@@ -102,9 +120,9 @@ def login_maxinet() -> requests.Session:
     contrasena = os.environ["MAXINET_PASS"]
 
     session = requests.Session()
-    resp = session.post(
-        f"{base_url}/includes/users/AccessValidate.php",
-        data={"email": usuario, "password": contrasena},
+    resp = _post_con_reintentos(
+        session, f"{base_url}/includes/users/AccessValidate.php",
+        {"email": usuario, "password": contrasena},
     )
     data = _parse_json_bom(resp)
     if data.get("respuesta") == "error":
@@ -126,9 +144,9 @@ def descargar_cargo_de_reservas() -> pd.DataFrame:
     hoy = datetime.now(ZoneInfo("America/Mexico_City")).strftime("%Y-%m-%d")
 
     session = login_maxinet()
-    resp = session.post(
-        f"{base_url}/includes/reportesLP/reporte-cargo_de_reservas.php",
-        data={"Estatus": "ONHIRE", "Desde": hoy, "Hasta": hoy},
+    resp = _post_con_reintentos(
+        session, f"{base_url}/includes/reportesLP/reporte-cargo_de_reservas.php",
+        {"Estatus": "ONHIRE", "Desde": hoy, "Hasta": hoy},
     )
     payload = _parse_json_bom(resp)
 
