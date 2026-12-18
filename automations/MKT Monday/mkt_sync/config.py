@@ -12,8 +12,8 @@ from .errores import ErrorConfig
 
 CARPETA = Path(__file__).resolve().parent.parent
 RUTA_POR_DEFECTO = CARPETA / "private" / "mkt-monday-config.json"
-OBLIGATORIAS = {"tablero_id", "columna_estado", "etiqueta_califica", "columna_tipo", "tipos_incluidos"}
-OPCIONALES = {"hoja", "columna_periodo", "columna_recibidos", "columna_calificados", "primera_fila", "detalle"}
+OBLIGATORIAS = {"tablero_id", "columna_estado", "etiqueta_califica"}
+OPCIONALES = {"columna_tipo", "tipos_incluidos", "hoja", "columna_periodo", "columna_recibidos", "columna_calificados", "primera_fila", "detalle"}
 _LETRA_COLUMNA = re.compile(r"[A-Z]{1,3}")
 
 
@@ -24,8 +24,8 @@ class Config:
     tablero_id: int
     columna_estado: str
     etiqueta_califica: str
-    columna_tipo: str
-    tipos_incluidos: tuple[str, ...]
+    columna_tipo: str = ""
+    tipos_incluidos: tuple[str, ...] = ()
     hoja: str = "MKT"
     columna_periodo: str = "F"
     columna_recibidos: str = "G"
@@ -70,14 +70,21 @@ def cargar_config(texto: str | None = None) -> Config:
         raise ErrorConfig("tablero_id debe ser un número") from None
     if tablero_id <= 0:
         raise ErrorConfig("tablero_id es el valor de ejemplo; llena la configuración con los IDs reales")
-    for clave in ("columna_estado", "etiqueta_califica", "columna_tipo"):
+    for clave in ("columna_estado", "etiqueta_califica"):
         if not isinstance(datos[clave], str) or not datos[clave].strip():
             raise ErrorConfig(f"{clave} debe ser un texto no vacío")
-    tipos = datos["tipos_incluidos"]
-    if not isinstance(tipos, list) or not tipos or not all(isinstance(t, str) and t.strip() for t in tipos):
-        raise ErrorConfig("tipos_incluidos debe ser una lista de textos no vacía")
 
     extra = {}
+    # Sin columna de tipo se cuentan todos los leads del tablero; con ella, sólo los tipos incluidos.
+    if ("columna_tipo" in datos) != ("tipos_incluidos" in datos):
+        raise ErrorConfig("columna_tipo y tipos_incluidos van juntas: las dos o ninguna")
+    if "columna_tipo" in datos:
+        if not isinstance(datos["columna_tipo"], str) or not datos["columna_tipo"].strip():
+            raise ErrorConfig("columna_tipo debe ser un texto no vacío")
+        tipos = datos["tipos_incluidos"]
+        if not isinstance(tipos, list) or not tipos or not all(isinstance(t, str) and t.strip() for t in tipos):
+            raise ErrorConfig("tipos_incluidos debe ser una lista de textos no vacía")
+        extra["columna_tipo"], extra["tipos_incluidos"] = datos["columna_tipo"], tuple(tipos)
     for clave in ("columna_periodo", "columna_recibidos", "columna_calificados"):
         if clave in datos:
             if not isinstance(datos[clave], str) or not _LETRA_COLUMNA.fullmatch(datos[clave]):
@@ -94,8 +101,7 @@ def cargar_config(texto: str | None = None) -> Config:
     if "detalle" in datos:
         extra["detalle"] = _tablas_detalle(datos["detalle"], extra.get("hoja", Config.hoja))
     return Config(tablero_id=tablero_id, columna_estado=datos["columna_estado"],
-                  etiqueta_califica=datos["etiqueta_califica"], columna_tipo=datos["columna_tipo"],
-                  tipos_incluidos=tuple(tipos), **extra)
+                  etiqueta_califica=datos["etiqueta_califica"], **extra)
 
 
 def _tablas_detalle(datos, hoja_conteo: str) -> tuple[Tabla, ...]:

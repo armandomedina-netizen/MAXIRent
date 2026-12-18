@@ -86,3 +86,14 @@ def test_rechaza_detalle_invalido(detalle):
 def test_el_detalle_no_puede_usar_la_pestana_del_conteo_aunque_cambie_de_nombre():
     with pytest.raises(ErrorConfig):
         cargar_config(texto(hoja="LEADS", detalle=DETALLE))
+
+
+def test_sin_columna_de_tipo_cuenta_todos_los_leads():
+    cfg = cargar_config(texto(columna_tipo=None, tipos_incluidos=None))
+    assert cfg.columna_tipo == "" and cfg.tipos_incluidos == ()
+
+
+@pytest.mark.parametrize("cambios", [{"columna_tipo": None}, {"tipos_incluidos": None}])
+def test_columna_de_tipo_y_tipos_van_juntas(cambios):
+    with pytest.raises(ErrorConfig):
+        cargar_config(texto(**cambios))

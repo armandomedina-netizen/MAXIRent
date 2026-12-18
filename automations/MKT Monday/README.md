@@ -4,7 +4,7 @@ Actualiza en la pestaña **MKT** del libro del tablero LP los **leads recibidos*
 
 ## Qué hace
 
-1. Lee de monday los leads del tipo configurado, con su fecha de creación y su estado.
+1. Lee de monday los leads con su fecha de creación y su estado: todos, o solo los tipos de lead de la configuración si trae `columna_tipo` y `tipos_incluidos`.
 2. Cuenta los creados en el mes en curso (hora de Ciudad de México): el total es *recibidos* y los que tienen la etiqueta de calificado son *calificados*.
 3. Busca en la columna F de la hoja la fila de ese mes (la celda es una fecha; también acepta texto como `oct 2026`) y escribe solo G y H de esa fila.
 
