@@ -1,0 +1,94 @@
+name: Dashboard Mantenimiento
+
+on:
+  schedule:
+    # Respaldo: cada hora al :55, de 8:55 a 18:55 hora Ciudad de México (UTC-6). GitHub no garantiza la hora del cron;
+    # el disparo puntual es el workflow_dispatch que lanza el Apps Script Vigilante_Maxinet, un rato después de que
+    # termina el sync de órdenes (:45).
+    - cron: "55 14-23,0 * * *"
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar en Cloudflare (si se desmarca, sólo construye y verifica)"
+        type: boolean
+        default: true
+      forzar:
+        description: "Publicar aunque la versión sea igual a la que ya está en línea"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-mtto
+  cancel-in-progress: false
+
+env:
+  URL_PUBLICA: ${{ vars.DASH_MTTO_URL }}
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: automations/dashboard-mtto
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Pruebas
+        run: pip install pytest && python -m pytest tests -q
+
+      - name: Escribir credenciales de Google a archivo temporal
+        run: echo "$GOOGLE_CREDS_JSON" > google-creds.json
+        env:
+          GOOGLE_CREDS_JSON: ${{ secrets.GOOGLE_CREDS_JSON }}
+
+      - name: Construir el dashboard (sólo lectura; falla si el diseño cambió fuera del bloque de datos)
+        env:
+          MAXINET_BASE_URL: ${{ secrets.MAXINET_BASE_URL }}
+          MAXINET_USER: ${{ secrets.MAXINET_USER }}
+          MAXINET_PASS: ${{ secrets.MAXINET_PASS }}
+          GOOGLE_CREDS_PATH: ${{ github.workspace }}/automations/dashboard-mtto/google-creds.json
+          SPREADSHEET_ID_MTTO_TALLER: ${{ secrets.SPREADSHEET_ID_MTTO_TALLER }}
+          WORKSHEET_MTTO_TALLER: ${{ secrets.WORKSHEET_MTTO_TALLER }}
+          DASH_MTTO_CONFIG_JSON: ${{ vars.DASH_MTTO_CONFIG_JSON }}
+        run: python construir.py
+
+      - name: Quitar credenciales temporales
+        if: always()
+        run: rm -f google-creds.json
+
+      - name: Decidir si hay versión nueva
+        id: version
+        run: |
+          nueva=$(grep -o '<meta name="build" content="[^"]*"' dist/index.html | head -1 | sed 's/.*content="//;s/"$//')
+          actual=""
+          if [ -n "$URL_PUBLICA" ]; then
+            actual=$(curl -fsS --max-time 20 "$URL_PUBLICA?v=$(date +%s)" | grep -o '<meta name="build" content="[^"]*"' | head -1 | sed 's/.*content="//;s/"$//' || true)
+          fi
+          echo "nueva=$nueva actual=$actual"
+          if [ "$nueva" != "$actual" ] || [ "${{ inputs.forzar }}" = "true" ]; then echo "cambio=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Encabezados del sitio (no indexar, no guardar en caché)
+        run: |
+          printf '/*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n  Referrer-Policy: no-referrer\n' > dist/_headers
+
+      - name: Publicar en Cloudflare Workers
+        if: steps.version.outputs.cambio == '1' && inputs.publicar != false
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MTTO }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Faltan los secretos CLOUDFLARE_API_TOKEN_MTTO y CLOUDFLARE_ACCOUNT_ID; no se publicó."; exit 1
+          fi
+          npx --yes wrangler@4 deploy
