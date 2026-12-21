@@ -221,9 +221,7 @@ def test_construir_datos_sin_ordenes_validas_no_genera_nada():
         metricas.construir_datos([ENC, fila(1, ing="", alta="")], [], {}, HOY, CFG, dt.datetime(2026, 12, 21))
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Indicadores del diseño v2
-# ---------------------------------------------------------------------------------------------------------------------
+# ---------------------------------------------------------------- indicadores del diseño v2
 def test_histograma_reparte_las_cerradas_en_cubetas_y_suma_cien():
     o = ordenes(fila(1, ing="2026-12-10", ent="2026-12-10"), fila(2, ing="2026-12-10", ent="2026-12-10"),
                 fila(3, ing="2026-12-10", ent="2026-12-11"), fila(4, ing="2026-12-01", ent="2026-12-04"),
@@ -294,3 +292,44 @@ def test_lecturas_cambian_con_el_umbral_configurado():
     d = metricas.construir_datos(v, [fila_proy("A", "MAYOR A 1 MES", 10)], {HOY: 3.0}, HOY, config.Config(umbral_antiguedad_dias=10),
                                  dt.datetime(2026, 12, 21))
     assert any("10 días" in x["titulo"] for x in d["insights"])
+
+
+# ---------------------------------------------------------------- Dias Taller de Maxinet
+ENC_DIAS = ENC + ["Dias Taller"]
+
+
+def con_dias(valor, **kw):
+    return fila(**kw) + [valor]
+
+
+def ordenes_dias(*filas):
+    return metricas.normalizar(metricas.filas_a_dicts([ENC_DIAS, *filas]), HOY)
+
+
+def test_usa_dias_taller_de_maxinet_aunque_las_fechas_digan_otra_cosa():
+    # fechas: 2 días de calendario; Maxinet (con horas) dice 1
+    o = ordenes_dias(con_dias(1, id_=1, ing="2026-12-09", ent="2026-12-11"))
+    assert o[0]["dias"] == 1.0
+
+
+def test_medio_dia_de_maxinet_cuenta_como_mismo_dia_y_cae_en_su_cubeta():
+    o = ordenes_dias(con_dias("0.5", id_=1, ing="2026-12-10", ent="2026-12-10"), con_dias("0.5", id_=2, ing="2026-12-11", ent="2026-12-11"),
+                     con_dias(3, id_=3, ing="2026-12-08", ent="2026-12-11"))
+    assert metricas.mismo_dia_por_mes(o, HOY)["actual"] == 66.7
+    h = {c["rango"]: c["ordenes"] for c in metricas.histograma_dias(o, HOY, CFG)["cubetas"]}
+    assert h["Mismo día"] == 2 and h["2 a 3 días"] == 1 and sum(h.values()) == 3          # ninguna orden se pierde entre cubetas
+
+
+def test_si_dias_taller_viene_vacio_o_invalido_se_calcula_con_las_fechas():
+    o = ordenes_dias(con_dias("", id_=1, ing="2026-12-09", ent="2026-12-11"), con_dias("n/d", id_=2, ing="2026-12-09", ent="2026-12-12"),
+                     con_dias(-4, id_=3, ing="2026-12-09", ent="2026-12-10"))
+    assert [x["dias"] for x in o] == [2, 3, 1]
+
+
+def test_las_abiertas_siguen_contando_desde_el_ingreso_sin_importar_dias_taller():
+    o = ordenes_dias(con_dias("0.5", id_=1, estatus="EN TALLER", ing="2026-12-01"))
+    assert o[0]["dias"] == 20
+
+
+def test_la_hoja_sin_la_columna_dias_taller_sigue_funcionando():
+    assert ordenes(fila(1, ing="2026-12-10", ent="2026-12-12"))[0]["dias"] == 2

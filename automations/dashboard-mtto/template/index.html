@@ -11,9 +11,7 @@
 @font-face { font-family: "Montserrat"; font-weight: 100 900; font-style: normal; font-display: swap;
   src: url(data:font/woff2;base64,__FONT_B64__) format("woff2"); }
 
-/* ============================ Tokens ============================
-   Marca: azul #1A394C y terracota #CC6227 (manual de marca). Las series de las gráficas salen de la paleta categórica
-   validada (no de los colores de marca); el terracota es sólo acento de interfaz. */
+/* Tokens: las series de las gráficas usan una paleta categórica validada; el terracota de marca es sólo acento de interfaz */
 :root {
   --font: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --display: Impact, Haettenschweiler, "Arial Narrow Bold", "Montserrat", sans-serif;
@@ -25,7 +23,7 @@
   --line: rgba(255,255,255,.10); --grid: rgba(255,255,255,.08); --shadow: 0 6px 24px rgba(0,0,0,.28);
   --brand-text: #F59A64; --on-brand: #fff;
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
-  --o1: #84b9f3; --o2: #519ced; --o3: #257de0;               /* rampa ordinal (azul) */
+  --o1: #84b9f3; --o2: #519ced; --o3: #257de0;
   --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #ff6b6b;
   --good-bg: rgba(10,172,35,.18); --warning-bg: rgba(251,179,21,.16); --critical-bg: rgba(255,107,107,.16); --info-bg: rgba(51,140,237,.18);
 }
@@ -50,7 +48,7 @@ body { margin: 0; font-family: var(--font); background: var(--page); color: var(
 button { font: inherit; color: inherit; }
 .num, .value { font-variant-numeric: tabular-nums; }
 
-/* ============================ Barra superior ============================ */
+/* Barra superior */
 .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   background: color-mix(in oklab, var(--page) 82%, transparent); border-bottom: 1px solid var(--line);
   padding: max(.55rem, env(safe-area-inset-top)) clamp(.8rem, 2vw, 1.6rem) .55rem; }
@@ -76,7 +74,7 @@ button { font: inherit; color: inherit; }
 .chip:hover { background: var(--surface); }
 .chip.act { background: var(--text); color: var(--page); border-color: var(--text); }
 
-/* ============================ Secciones y rejilla ============================ */
+/* Secciones y rejilla */
 main { padding: clamp(.8rem, 2vw, 1.6rem); max-width: 2200px; margin: 0 auto; }
 .sec { margin-bottom: clamp(1.6rem, 3vw, 2.6rem); scroll-margin-top: 7.2rem; }
 .sec-h { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin: 0 .1rem .8rem; }
@@ -103,7 +101,7 @@ main { padding: clamp(.8rem, 2vw, 1.6rem); max-width: 2200px; margin: 0 auto; }
 .leg button:hover { background: var(--surface-2); } .leg button.off { opacity: .4; text-decoration: line-through; }
 .leg i { width: .7rem; height: .7rem; border-radius: 3px; display: inline-block; }
 
-/* ============================ Indicadores (KPI) ============================ */
+/* Indicadores (KPI) */
 .kpi { padding: 1rem 1.1rem 1rem; overflow: hidden; }
 .kpi::before { content: ""; position: absolute; left: 0; top: 1rem; bottom: 1rem; width: 4px; border-radius: 0 4px 4px 0; background: var(--brand); }
 .kpi.alarm { border-color: color-mix(in oklab, var(--critical) 60%, var(--line)); }
@@ -120,7 +118,7 @@ main { padding: clamp(.8rem, 2vw, 1.6rem); max-width: 2200px; margin: 0 auto; }
 .spark svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .spark .dot { position: absolute; width: .6rem; height: .6rem; margin: -.3rem 0 0 -.3rem; border-radius: 50%; border: 2px solid var(--surface); }
 
-/* ============================ Marcas HTML: barras, semáforo, mapa de calor ============================ */
+/* Marcas HTML: barras, semáforo, mapa de calor */
 .seg { display: flex; gap: 2px; border-radius: 8px; overflow: hidden; }
 .seg.thin { height: .55rem; } .seg.tall { height: 3.2rem; border-radius: 12px; }
 .seg > div { min-width: 3px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: .85rem; cursor: default; }
@@ -154,7 +152,7 @@ main { padding: clamp(.8rem, 2vw, 1.6rem); max-width: 2200px; margin: 0 auto; }
 .dl-r .v small { color: var(--text-3); font-weight: 500; }
 .dl-key { display: flex; gap: 1rem; font-size: .66rem; color: var(--text-3); margin-top: .6rem; } .dl-key u { display: inline-block; width: 3px; height: .8rem; background: var(--text); vertical-align: middle; margin-right: .3rem; }
 
-/* ============================ Lecturas automáticas ============================ */
+/* Lecturas automáticas */
 .ins { display: flex; flex-direction: column; gap: .55rem; }
 .in { display: grid; grid-template-columns: auto 1fr; gap: .15rem .8rem; padding: .7rem .8rem; border-radius: var(--radius-sm); background: var(--surface-2); border-left: 4px solid var(--c); cursor: pointer; text-decoration: none; color: inherit; }
 .in:hover { background: var(--raised); }
@@ -164,7 +162,7 @@ main { padding: clamp(.8rem, 2vw, 1.6rem); max-width: 2200px; margin: 0 auto; }
 .in p { margin: 0; font-size: .74rem; color: var(--text-2); line-height: 1.35; }
 .in.alerta { --c: var(--critical); } .in.atencion { --c: var(--warning); } .in.info { --c: var(--s1); } .in.ok { --c: var(--good); }
 
-/* ============================ Tablas ============================ */
+/* Tablas */
 table { width: 100%; border-collapse: collapse; font-size: .8rem; }
 th { text-align: left; font-size: .62rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 700; padding: .35rem .6rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
 td { padding: .45rem .6rem; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
@@ -181,13 +179,13 @@ td.hot { color: var(--critical); font-weight: 800; }
   border-radius: 10px; padding: .45rem .7rem; font-size: .74rem; box-shadow: var(--shadow); max-width: 16rem; line-height: 1.35; }
 #tip b { font-weight: 800; }
 
-/* ============================ Responsivo ============================ */
-@media (max-width: 1179px) { /* tableta */
+/* Responsivo */
+@media (max-width: 1179px) {
   .card { grid-column: span var(--t, 6); }
   .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .ttl { display: none; } .top-row { flex-wrap: nowrap; }
 }
-@media (max-width: 699px) { /* móvil */
+@media (max-width: 699px) {
   html { font-size: 14.5px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .card { grid-column: span var(--m, 2); padding: .85rem .9rem; border-radius: 14px; }
@@ -204,11 +202,9 @@ td.hot { color: var(--critical); font-weight: 800; }
 }
 @media (min-width: 1800px) { main { padding-inline: 2.4rem; } }
 
-/* ============================ Modo pantalla (TV) ============================
-   Una sección por diapositiva, se escala con la pantalla (1 rem = 20 px a 1920x1080) y avanza sola. */
+/* Modo pantalla: una sección por diapositiva; todo escala con la pantalla (1 rem = 20 px a 1920x1080) */
 body.tv { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
 body.tv html, html.tv { font-size: min(1.0417vw, 1.852vh); }
-body.tv .nav, body.tv .foot, body.tv .tbl-btn, body.tv .leg button { }
 body.tv .nav { display: none; } body.tv .foot { display: none; } body.tv .tbl-btn { display: none; }
 body.tv main { flex: 1; min-height: 0; padding: .9rem 1.4rem 1.1rem; position: relative; max-width: none; width: 100%; }
 body.tv .sec { display: none; margin: 0; height: 100%; flex-direction: column; } body.tv .sec.act { display: flex; }
@@ -227,6 +223,8 @@ body.tv .heat-leg { margin-top: .3rem; }
 #prog { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--brand); width: 0; display: none; }
 body.tv #prog { display: block; }
 @keyframes prog { from { width: 0; } to { width: 100%; } }
+.cada { display: none; font-size: .7rem; color: var(--text-3); white-space: nowrap; } body.tv .cada { display: inline; }
+#b-pausa[hidden] { display: none; } body.tv.pausa #prog { animation-play-state: paused !important; }
 .tvdots { display: none; gap: .4rem; align-items: center; } body.tv .tvdots { display: flex; }
 .tvdots span { width: .55rem; height: .55rem; border-radius: 50%; background: var(--raised); cursor: pointer; } .tvdots span.act { background: var(--brand); transform: scale(1.25); }
 </style>
@@ -238,8 +236,9 @@ body.tv #prog { display: block; }
       <span class="logo"><b>MAXI</b><i>Rent</i></span><span class="tag">Autos y Camionetas</span><span class="ttl">· Mantenimiento y talleres</span>
     </div>
     <div class="spacer"></div>
-    <div class="tvdots" id="tvdots"></div>
+    <div class="tvdots" id="tvdots"></div><span class="cada" id="cada"></span>
     <div class="meta" id="meta">—</div>
+    <button class="btn" id="b-pausa" type="button" aria-pressed="false" hidden>Pausar</button>
     <button class="btn" id="b-tema" type="button" aria-label="Cambiar entre modo claro y oscuro">Modo claro</button>
     <button class="btn" id="b-tv" type="button" aria-pressed="false">Modo pantalla</button>
   </div>
@@ -277,7 +276,7 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let uid = 0;
 
-/* ---------- Piezas HTML ---------- */
+/* Piezas HTML */
 const tip = (html) => `data-tip="${esc(html)}"`;
 function card(o) {
   return `<article class="card ${o.cls || ''}" ${o.id ? `id="${o.id}"` : ''} style="--d:${o.d};--t:${o.t ?? Math.min(o.d, 6)};--m:${o.m ?? 2};${o.h ? `--h:${o.h}px;--hm:${o.hm || Math.round(o.h * .85)}px;` : ''}">` +
@@ -351,7 +350,7 @@ function deltaList(rows, m) {
 }
 const legend = (id, items) => `<div class="leg" data-leg="${id}">${items.map((n, i) => `<button type="button" data-ds="${i}" aria-pressed="true"><i style="background:${famVar(n)}"></i>${esc(n)}</button>`).join('')}</div>`;
 
-/* ---------- Gráficas (Chart.js) ---------- */
+/* Gráficas (Chart.js) */
 const CHARTS = {}, REFS = {};
 function chartCard(o) {                        // o.cfg() => configuración de Chart.js; se usa también para la vista de tabla
   CHARTS[o.cid] = o.cfg;
@@ -392,7 +391,7 @@ const etiquetasBarras = (vals, fmt = n0) => ({ id: 'etq', afterDatasetsDraw(ch) 
 function areaGrad(ctx, area, color) { const g = ctx.createLinearGradient(0, area.top, 0, area.bottom); g.addColorStop(0, color + '55'); g.addColorStop(1, color + '00'); return g; }
 const stackDs = (series, k) => Object.entries(series).map(([f, v]) => ({ label: f, data: v, stack: 'a', backgroundColor: k.s[Math.max(0, FAMS.indexOf(f))], borderColor: k.surface, borderWidth: 2, borderRadius: 4, borderSkipped: false, maxBarThickness: 56 }));
 
-/* ---------- Secciones ---------- */
+/* Secciones */
 const abiertasTot = D.antiguedad.reduce((a, b) => a + b.ordenes, 0);
 const antColors = ['var(--o1)', 'var(--o2)', 'var(--o3)', 'var(--critical)'];
 const semaforo = [{ n: 'Vencidas', v: P.vencidas, c: 'var(--critical)' }, { n: 'Vencen en menos de 1 mes', v: P.menos_1_mes, c: 'var(--s4)' },
@@ -515,7 +514,7 @@ const SECCIONES = [
   ].join('') },
 ];
 
-/* ---------- Armado de la página ---------- */
+/* Armado de la página */
 const main = $('#main'), navEl = $('#nav'), dotsTv = $('#tvdots'), prog = $('#prog'), tipEl = $('#tip');
 main.innerHTML = SECCIONES.map((s, i) => `<section class="sec" id="s-${s.id}" aria-labelledby="h-${s.id}"><header class="sec-h"><span class="idx">${String(i + 1).padStart(2, '0')}</span><h2 id="h-${s.id}">${esc(s.titulo)}</h2><p>${esc(s.sub || '')}</p></header><div class="grid" style="--rows:${typeof s.rows === 'string' ? s.rows : `repeat(${s.rows}, minmax(0, 1fr))`}">${s.html()}</div></section>`).join('');
 navEl.innerHTML = SECCIONES.map(s => `<a class="chip" href="#s-${s.id}" data-s="${s.id}">${esc(s.nav)}</a>`).join('');
@@ -572,26 +571,34 @@ function aplicarTema(t, guardar) {
 bTema.addEventListener('click', () => aplicarTema(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
 
 /* Modo pantalla (TV): una sección por diapositiva, avanza sola */
-const bTv = $('#b-tv'); let idx = 0, timer = null;
+const bTv = $('#b-tv'), bPausa = $('#b-pausa'); let idx = 0, timer = null, pausado = false;
+const segParam = +new URLSearchParams(location.search).get('seg');
+const DURACION = segParam >= 5 ? Math.min(segParam, 600) * 1000 : K.diapositivaMs;      // ?seg=30 cambia cada 30 s
+$('#cada').textContent = `cambia cada ${Math.round(DURACION / 1000)} s`;
 const hayTv = () => document.body.classList.contains('tv');
 function irA(i) {
   idx = (i + SECCIONES.length) % SECCIONES.length;
   $$('.sec', main).forEach((s, k) => s.classList.toggle('act', k === idx)); $$('span', dotsTv).forEach((d, k) => d.classList.toggle('act', k === idx));
-  prog.style.animation = 'none'; void prog.offsetWidth; prog.style.animation = `prog ${K.diapositivaMs}ms linear forwards`;
+  prog.style.animation = 'none'; void prog.offsetWidth; prog.style.animation = `prog ${DURACION}ms linear forwards`;
   requestAnimationFrame(montarGraficas);
 }
 function pararTv() { clearInterval(timer); timer = null; }
-function arrancarTv() { pararTv(); timer = setInterval(() => irA(idx + 1), K.diapositivaMs); }
+function arrancarTv() { pararTv(); if (!pausado) timer = setInterval(() => irA(idx + 1), DURACION); }
+function pausar(v) {
+  pausado = v; document.body.classList.toggle('pausa', v); bPausa.textContent = v ? 'Reanudar' : 'Pausar'; bPausa.setAttribute('aria-pressed', v);
+  if (v) pararTv(); else { irA(idx); arrancarTv(); }
+}
+bPausa.addEventListener('click', () => pausar(!pausado));
 function modoTv(on, actualizarUrl = true) {
   document.body.classList.toggle('tv', on); document.documentElement.classList.toggle('tv', on); bTv.classList.toggle('on', on); bTv.setAttribute('aria-pressed', on);
-  bTv.textContent = on ? 'Salir de pantalla' : 'Modo pantalla';
-  if (actualizarUrl) { const u = new URL(location.href); on ? u.searchParams.set('modo', 'pantalla') : u.searchParams.delete('modo'); history.replaceState(null, '', u); }
+  bTv.textContent = on ? 'Salir de pantalla' : 'Modo pantalla'; bPausa.hidden = !on; if (!on) { pausado = false; document.body.classList.remove('pausa'); bPausa.textContent = 'Pausar'; }
+  if (actualizarUrl) { const u = new URL(location.href); u.searchParams.set('modo', on ? 'pantalla' : 'panel'); history.replaceState(null, '', u); }
   if (on) { aplicarTema('dark', false); irA(0); arrancarTv(); }
   else { pararTv(); $$('.sec', main).forEach(s => s.classList.remove('act')); prog.style.animation = 'none'; setTimeout(montarGraficas, 30); }
 }
 bTv.addEventListener('click', () => modoTv(!hayTv()));
 dotsTv.addEventListener('click', e => { const i = e.target.dataset && e.target.dataset.i; if (i != null) { irA(+i); arrancarTv(); } });
-document.addEventListener('keydown', e => { if (!hayTv()) return; if (e.key === 'ArrowRight') { irA(idx + 1); arrancarTv(); } if (e.key === 'ArrowLeft') { irA(idx - 1); arrancarTv(); }
+document.addEventListener('keydown', e => { if (!hayTv()) return; if (e.key === ' ') { e.preventDefault(); pausar(!pausado); } if (e.key === 'ArrowRight') { irA(idx + 1); arrancarTv(); } if (e.key === 'ArrowLeft') { irA(idx - 1); arrancarTv(); }
   if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); } });
 
 /* Navegación por secciones (panel): resalta la sección visible */
@@ -605,7 +612,8 @@ addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if 
 
 /* Arranque */
 const params = new URLSearchParams(location.search);
-const pideTv = params.get('modo') === 'pantalla' || location.hash === '#pantalla';
+const modoUrl = params.get('modo');
+const pideTv = modoUrl ? modoUrl === 'pantalla' : (location.hash === '#pantalla' || K.modoInicial === 'pantalla');
 let guardado = null; try { guardado = localStorage.getItem('mtto-tema'); } catch (e) { /* sin almacenamiento */ }
 const inicial = pideTv ? 'dark' : (guardado || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 document.documentElement.dataset.theme = inicial; bTema.textContent = inicial === 'dark' ? 'Modo claro' : 'Modo oscuro';

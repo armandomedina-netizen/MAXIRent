@@ -1,5 +1,4 @@
-# Publicación del dashboard de mantenimiento como sitio estático en Cloudflare Workers.
-# El ID de cuenta y el token NO van aquí: se pasan por CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN.
+# Sitio estático en Cloudflare Workers; el ID de cuenta y el token se pasan por CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN.
 name = "maxirent-dashboard-mtto"
 compatibility_date = "2026-12-01"
 
