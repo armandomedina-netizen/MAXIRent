@@ -1,0 +1,12 @@
+{
+  "umbral_antiguedad_dias": 30,
+  "meta_vencimiento_pct": 4.0,
+  "costo_desde": "2026-10",
+  "ventana_reciente_dias": 30,
+  "ventana_desempeno_dias": 90,
+  "horizonte_demanda_dias": 35,
+  "minimo_ordenes_costo": 5,
+  "filas_tabla": 12,
+  "diapositiva_ms": 50000,
+  "revisar_version_min": 5
+}
