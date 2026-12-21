@@ -15,20 +15,25 @@ class Config:
     meta_vencimiento_pct: float = 4.0
     # Maxinet empezó a registrar costos hasta octubre de 2026: antes de ese mes el costo está vacío, no es cero.
     costo_desde: str = "2026-10"
-    # Ventana (días) de las vistas "recientes": carga por taller, ciudad y grupo.
+    # Carga por taller, ciudad y grupo.
     ventana_reciente_dias: int = 30
-    # Ventana (días) de las vistas de desempeño: distribución de días en taller y costo promedio por tipo de servicio.
+    # Distribución de días en taller y costo promedio por tipo de servicio.
     ventana_desempeno_dias: int = 90
-    # Horizonte (días) de la demanda proyectada de mantenimiento (unidades que llegan a su servicio por kilometraje).
+    # Unidades que llegan a su servicio por kilometraje en los próximos días.
     horizonte_demanda_dias: int = 35
-    # Mínimo de órdenes con costo para mostrar el costo promedio de un tipo de servicio.
     minimo_ordenes_costo: int = 5
-    # Filas de las tablas de la presentación (caben sin scroll en 1920x1080).
     filas_tabla: int = 12
-    # Milisegundos que dura cada diapositiva (el dashboard de oficina usa 50 000).
+    # Duración de cada diapositiva en el modo pantalla; ?seg=30 en la liga la cambia sin tocar esta configuración.
     diapositiva_ms: int = 50_000
-    # Cada cuánto la pantalla revisa si hay una versión nueva publicada (minutos).
+    # Modo con que abre la liga sin parámetros; ?modo=panel y ?modo=pantalla siempre mandan.
+    modo_inicial: str = "panel"
     revisar_version_min: int = 5
+
+    def __post_init__(self):
+        if self.modo_inicial not in ("panel", "pantalla"):
+            raise ValueError('modo_inicial debe ser "panel" o "pantalla"')
+        if self.diapositiva_ms < 5_000:
+            raise ValueError("diapositiva_ms no puede ser menor a 5000 (5 segundos)")
 
 
 def cargar(entorno=None) -> Config:

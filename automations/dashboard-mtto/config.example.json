@@ -8,5 +8,6 @@
   "minimo_ordenes_costo": 5,
   "filas_tabla": 12,
   "diapositiva_ms": 50000,
+  "modo_inicial": "panel",
   "revisar_version_min": 5
 }

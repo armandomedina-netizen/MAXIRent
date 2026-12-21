@@ -2,9 +2,8 @@ name: Dashboard Mantenimiento
 
 on:
   schedule:
-    # Respaldo: cada hora al :55, de 8:55 a 18:55 hora Ciudad de México (UTC-6). GitHub no garantiza la hora del cron;
-    # el disparo puntual es el workflow_dispatch que lanza el Apps Script Vigilante_Maxinet, un rato después de que
-    # termina el sync de órdenes (:45).
+    # Respaldo del disparo del Vigilante (cada hora al :20): cada hora al :55, de 8:55 a 18:55 CDMX (UTC-6).
+    # GitHub no garantiza la hora del cron.
     - cron: "55 14-23,0 * * *"
   workflow_dispatch:
     inputs:

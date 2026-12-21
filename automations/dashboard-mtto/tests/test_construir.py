@@ -96,3 +96,18 @@ def test_construccion_completa_desde_archivos_locales(tmp_path):
     assert rc == 0
     html = (tmp_path / "dist" / "index.html").read_text(encoding="utf-8")
     assert "21 dic 2026" in html and "Mantenimiento y talleres" in html
+
+
+def test_config_del_modo_de_rotacion():
+    assert config.Config().modo_inicial == "panel" and config.Config().diapositiva_ms == 50_000
+    assert config.cargar({"DASH_MTTO_CONFIG_JSON": '{"modo_inicial": "pantalla", "diapositiva_ms": 30000}'}).modo_inicial == "pantalla"
+    with pytest.raises(ValueError, match="panel"):
+        config.cargar({"DASH_MTTO_CONFIG_JSON": '{"modo_inicial": "tv"}'})
+    with pytest.raises(ValueError, match="5000"):
+        config.cargar({"DASH_MTTO_CONFIG_JSON": '{"diapositiva_ms": 500}'})
+    assert datos()["config"]["modoInicial"] == "panel"
+
+
+def test_la_plantilla_trae_la_rotacion_configurable_y_pausable():
+    for pieza in ("?seg=", "new URLSearchParams(location.search).get('seg')", "K.modoInicial", 'id="b-pausa"', "function pausar"):
+        assert pieza in PLANTILLA

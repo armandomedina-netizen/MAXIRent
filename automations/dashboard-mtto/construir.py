@@ -35,7 +35,7 @@ MARCA_DATOS = "// ---------- DATA ----------"
 MARCA_AUXILIARES = "// ---------- HELPERS ----------"
 PLANTILLA = AQUI / "template" / "index.html"
 CHARTJS = AQUI / "vendor" / "chart.umd.min.js"
-FUENTE = AQUI / "vendor" / "montserrat-latin-wght-normal.woff2"   # Montserrat (tipografía de la marca), OFL
+FUENTE = AQUI / "vendor" / "montserrat-latin-wght-normal.woff2"
 
 
 def _fuera_de_datos(html: str) -> str:

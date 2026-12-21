@@ -109,7 +109,13 @@ def normalizar(filas: list[dict], hoy: dt.date) -> list[dict]:
         if abierta:
             dias = (hoy - ing).days
         else:
-            dias = (fin - ing).days if fin else None
+            # Maxinet calcula "Dias Taller" con horas y escribe 0.5 cuando el servicio fue de menos de un día. Es la cifra
+            # que ve el taller en Maxinet, así que manda; las fechas sólo sirven si la columna viene vacía o inválida.
+            maxinet = _numero(f.get("Dias Taller"))
+            if maxinet is not None and 0 <= maxinet <= 1000:
+                dias = maxinet
+            else:
+                dias = (fin - ing).days if fin else None
         costo = _numero(f.get("Costo Total"))
         ordenes.append({
             "id": f.get("Id"),
@@ -369,7 +375,7 @@ def construir_datos(valores_ordenes: list[list], filas_proyector: list[list], se
                  "generado": generado.strftime("%Y-%m-%d %H:%M"), "ordenes": len(ordenes)},
         "config": {"umbralAntiguedad": cfg.umbral_antiguedad_dias, "metaVencimiento": cfg.meta_vencimiento_pct,
                    "costoDesde": cfg.costo_desde, "diapositivaMs": cfg.diapositiva_ms,
-                   "revisarVersionMin": cfg.revisar_version_min, "ventanaReciente": cfg.ventana_reciente_dias,
+                   "modoInicial": cfg.modo_inicial, "revisarVersionMin": cfg.revisar_version_min, "ventanaReciente": cfg.ventana_reciente_dias,
                    "horizonteDemanda": cfg.horizonte_demanda_dias},
         "resumen": resumen(ordenes, hoy, cfg),
         "ingresos": ingresos_por_mes(ordenes, hoy),
@@ -431,7 +437,7 @@ def mismo_dia_por_mes(ordenes: list[dict], hoy: dt.date) -> dict:
     for o in _vigentes(ordenes):
         if o["ing"].year == hoy.year and not o["abierta"] and o["dias"] is not None:
             tot[o["ing"].month] += 1
-            hoy0[o["ing"].month] += o["dias"] == 0
+            hoy0[o["ing"].month] += o["dias"] < 1
     valores = [round(hoy0[m] / tot[m] * 100, 1) if tot[m] else None for m in meses]
     return {"meses": [MESES[m - 1] for m in meses], "valores": valores, "actual": valores[-1] if valores else None}
 
@@ -446,7 +452,7 @@ def histograma_dias(ordenes: list[dict], hoy: dt.date, cfg: Config) -> dict:
     dias = [o["dias"] for o in _vigentes(ordenes) if not o["abierta"] and o["dias"] is not None and desde <= o["ing"] <= hoy]
     total = len(dias)
     return {"ventana": cfg.ventana_desempeno_dias, "total": total,
-            "cubetas": [{"rango": n, "ordenes": (c := sum(1 for d in dias if lo <= d <= hi)),
+            "cubetas": [{"rango": n, "ordenes": (c := sum(1 for d in dias if lo <= d < hi + 1)),
                          "pct": round(c / total * 100, 1) if total else None} for n, lo, hi in CUBETAS_DIAS]}
 
 
