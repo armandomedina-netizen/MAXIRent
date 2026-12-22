@@ -53,8 +53,17 @@ Lógica de sincronización (decidida por el usuario, no inventada aquí):
        volvería a escribir el valor de Maxinet en cada corrida. CAMPO admite SUCURSAL, TIPO,
        CLIENTE, SITE, BSITE y PUSITE (CAMPOS_CORREGIBLES); una fila con un campo no admitido
        o sin valor se ignora y se avisa. Si la pestaña no existe no pasa nada.
-    El resto de las columnas de una fila ya existente (días, cargo adicional,
-    factura, conductor...) no se actualizan.
+    7. Cargo al cliente y cobranza (CAMPOS_COBRANZA): Estatus Cargo Adicc., Número
+       Factura, Estatus Facturación y Monto Factura (J:M) cambian mientras Gestoría
+       asigna el costo, factura y cobra, así que también se refrescan en cada corrida.
+       Además se guardan en AN:AR cinco campos de la API que antes no se copiaban
+       (COLUMNAS_COBRANZA_EXTRA): responsabilidad del evento, monto del cargo al
+       cliente, estatus de cobranza (facturar o condonar), id y fecha de la factura.
+       Mismas reglas que la 5: nunca se borra una celda porque Maxinet venga vacío, y
+       si un campo cambiaría más de la mitad de las celdas ya llenas se omite y se
+       avisa. Se escriben como texto (RAW), salvo Monto Factura, que sigue siendo número.
+    El resto de las columnas de una fila ya existente (días, conductor...) no se
+    actualizan.
     La columna "Alerta Siniestro" (campo `alerta_evento` de Maxinet) existe
     en el reporte pero NO en este Sheet -- se ignora a propósito, tal como
     indicó el usuario, dejándola documentada aquí por si se agrega después.
@@ -82,7 +91,9 @@ IMPORTANTE sobre cómo se agregan las filas nuevas:
 Columnas auxiliares AJ:AM en "GESTORIA CP - LP" (no tocar, no son de esta
 automatización): AJ/AK/AL calculan mes/año a partir de la Fecha del Evento
 (columna C), y AM devuelve "OK" si el año es 2025 o 2026. La pestaña
-"2026" (histórico) usa esas columnas -- ver abajo.
+"2026" (histórico) usa esas columnas -- ver abajo. Por eso los campos de
+cobranza van después, en AN:AR (ver regla 7); la hoja se amplía sola si no
+tiene esas columnas y el encabezado de la fila 1 se escribe si falta.
 
 Pestaña "2026" (histórico de eventos, mismo Sheet): -- NUNCA se escribe su
     columna A. El usuario pidió en algún momento agregar
@@ -199,6 +210,17 @@ COLUMNAS_SHEET = [
     "estatus_created_at",         # AI Cerrado
 ]
 
+# Campos de la API que van después de las columnas auxiliares AJ:AM: (letra, campo, encabezado).
+COLUMNAS_COBRANZA_EXTRA = [
+    ("AN", "tipoEvento", "Responsabilidad Evento"),
+    ("AO", "cargoClienteMonto", "Monto Cargo Cliente"),
+    ("AP", "estatusCobranza", "Estatus Cobranza"),
+    ("AQ", "facturaId", "Id Factura"),
+    ("AR", "DateFacturado", "Fecha Facturado"),
+]
+COL_EXTRA_INICIO, COL_EXTRA_FIN = "AN", "AR"
+IDX_EXTRA_INICIO = 39  # columna AN
+
 FOLIO_COL = "id"
 ESTATUS_COL = "estatus"
 CERRADO_COL = "estatus_created_at"
@@ -228,6 +250,15 @@ CAMPOS_REFRESCABLES = {
     21: ("V", "BSite"),
     22: ("W", "PUSite"),
 }
+# Cargo al cliente y cobranza (regla 7): {índice de columna: (letra, campo de Maxinet)}.
+CAMPOS_COBRANZA = {
+    9: ("J", "estatusCgoAdicName"),
+    10: ("K", "NoFactura"),
+    11: ("L", "estatusFacturacion"),
+    12: ("M", "MontoTotalFact"),
+    **{IDX_EXTRA_INICIO + i: (letra, campo) for i, (letra, campo, _) in enumerate(COLUMNAS_COBRANZA_EXTRA)},
+}
+CAMPOS_COBRANZA_NUMERO = {"MontoTotalFact"}
 PESTANA_CORRECCIONES = "CORRECCIONES"
 # Nombre que se escribe en la columna CAMPO de la pestaña CORRECCIONES (sin acentos, en mayúsculas)
 # -> índice de columna en CAMPOS_REFRESCABLES. La fecha del evento no se admite: Maxinet la corrige solo.
@@ -313,10 +344,14 @@ def descargar_gestoria_todos() -> pd.DataFrame:
     log.info("Tickets descargados de Maxinet: %d", len(filas))
 
     df = pd.DataFrame(filas)
-    for col in COLUMNAS_SHEET:
+    extras = [campo for _, campo, _ in COLUMNAS_COBRANZA_EXTRA]
+    faltan = [c for c in extras if c not in df.columns]
+    if faltan and len(df):
+        log.warning("Maxinet no trae los campos de cobranza %s; sus columnas quedan vacías.", faltan)
+    for col in COLUMNAS_SHEET + extras:
         if col not in df.columns:
             df[col] = None
-    df = df[COLUMNAS_SHEET]
+    df = df[COLUMNAS_SHEET + extras]
 
     # Mismo bug ya conocido en automations/maxinet-sync y
     # automations/maxinet-query-sync: pandas 3.x puede inferir columnas de
@@ -348,8 +383,27 @@ def conectar_sheet_gestoria():
 
 
 def leer_bloque(worksheet):
-    """Lee el bloque A:AI del Sheet (valores tal como se ven) en una sola llamada."""
-    return worksheet.get(f"{COL_INICIO}{FILA_INICIO_DATOS}:{COL_FIN}")
+    """Lee el bloque A:AR del Sheet (valores tal como se ven) en una sola llamada: A:AI más las columnas de cobranza."""
+    # En una corrida de prueba la hoja todavía puede no tener AN:AR; pedir más columnas que la cuadrícula da error.
+    fin = gspread.utils.rowcol_to_a1(1, min(worksheet.col_count, IDX_EXTRA_INICIO + len(COLUMNAS_COBRANZA_EXTRA))).rstrip("1")
+    return worksheet.get(f"{COL_INICIO}{FILA_INICIO_DATOS}:{fin}")
+
+
+def asegurar_columnas_cobranza(worksheet, dry_run: bool = False) -> None:
+    """Amplía la hoja hasta AR si hace falta y escribe el encabezado de AN:AR cuando no coincide."""
+    total = IDX_EXTRA_INICIO + len(COLUMNAS_COBRANZA_EXTRA)
+    encabezado = [e for _, _, e in COLUMNAS_COBRANZA_EXTRA]
+    actual = worksheet.get(f"{COL_EXTRA_INICIO}{FILA_ENCABEZADO}:{COL_EXTRA_FIN}{FILA_ENCABEZADO}") if worksheet.col_count >= total else []
+    if worksheet.col_count >= total and actual and actual[0] == encabezado:
+        return
+    log.info("%sColumnas de cobranza: hoja con %d columnas, encabezado %s -> %s",
+             "[dry-run] " if dry_run else "", worksheet.col_count, actual[0] if actual else "vacío", encabezado)
+    if dry_run:
+        return
+    if worksheet.col_count < total:
+        worksheet.add_cols(total - worksheet.col_count)
+    worksheet.update(range_name=f"{COL_EXTRA_INICIO}{FILA_ENCABEZADO}:{COL_EXTRA_FIN}{FILA_ENCABEZADO}",
+                     values=[encabezado], value_input_option="RAW")
 
 
 def leer_filas_existentes(valores):
@@ -372,9 +426,18 @@ def leer_filas_existentes(valores):
     return existentes
 
 
-def _escribir_en_lotes(worksheet, actualizaciones):
+def _escribir_en_lotes(worksheet, actualizaciones, modo: str = "USER_ENTERED"):
     for i in range(0, len(actualizaciones), TAMANO_LOTE):
-        worksheet.batch_update(actualizaciones[i:i + TAMANO_LOTE], value_input_option="USER_ENTERED")
+        worksheet.batch_update(actualizaciones[i:i + TAMANO_LOTE], value_input_option=modo)
+
+
+def _numero(texto: str):
+    """'$1,234.50' o '1234.5' -> 1234.5; None si no es número."""
+    limpio = re.sub(r"[^\d.\-]", "", texto or "")
+    try:
+        return float(limpio) if limpio not in ("", ".", "-") else None
+    except ValueError:
+        return None
 
 
 def _texto(valor) -> str:
@@ -493,6 +556,54 @@ def calcular_refrescos(valores, df_maxinet: pd.DataFrame, correcciones: dict = N
     return actualizaciones, conteo, fechas_malas
 
 
+def calcular_refrescos_cobranza(valores, df_maxinet: pd.DataFrame):
+    """
+    Compara los campos de CAMPOS_COBRANZA de las filas existentes contra Maxinet y devuelve
+    (actualizaciones_texto, actualizaciones_numero, cambios_por_campo). Nunca propone borrar
+    una celda. La guardia de formato sólo cuenta celdas que ya tenían valor: al llenar por
+    primera vez las columnas AN:AR todas cambian de vacío a dato y eso no es señal de error.
+    """
+    mx = {int(r[FOLIO_COL]): r for _, r in df_maxinet.dropna(subset=[FOLIO_COL]).iterrows()}
+    candidatos = {idx: [] for idx in CAMPOS_COBRANZA}
+    llenas = {idx: 0 for idx in CAMPOS_COBRANZA}
+    for i, fila in enumerate(valores):
+        if not fila or not str(fila[0]).strip():
+            continue
+        try:
+            t = mx.get(int(str(fila[0]).strip()))
+        except ValueError:
+            continue
+        if t is None:
+            continue
+        for idx, (letra, campo) in CAMPOS_COBRANZA.items():
+            actual = fila[idx].strip() if len(fila) > idx else ""
+            llenas[idx] += bool(actual)
+            nuevo = _texto(t[campo])
+            if not nuevo:
+                continue
+            if campo in CAMPOS_COBRANZA_NUMERO:
+                a, b = _numero(actual), _numero(nuevo)
+                if a is not None and b is not None and abs(a - b) < 0.005:
+                    continue
+            elif nuevo == actual:
+                continue
+            candidatos[idx].append((FILA_INICIO_DATOS + i, nuevo, bool(actual)))
+    texto, numero, conteo = [], [], {}
+    for idx, (letra, campo) in CAMPOS_COBRANZA.items():
+        cambios = candidatos[idx]
+        if not cambios:
+            continue
+        sobre_llenas = sum(1 for _, _, habia in cambios if habia)
+        if llenas[idx] >= MIN_FILAS_GUARDIA and sobre_llenas > MAX_FRACCION_REFRESCO * llenas[idx]:
+            log.warning("Refresco de cobranza omitido para %s (columna %s): cambiaría %d de %d celdas llenas.",
+                        campo, letra, sobre_llenas, llenas[idx])
+            continue
+        conteo[campo] = len(cambios)
+        destino = numero if campo in CAMPOS_COBRANZA_NUMERO else texto
+        destino.extend({"range": f"{letra}{fila}", "values": [[valor]]} for fila, valor, _ in cambios)
+    return texto, numero, conteo
+
+
 def sincronizar_gestoria(worksheet, df_maxinet: pd.DataFrame, dry_run: bool = False):
     valores = leer_bloque(worksheet)
     existentes = leer_filas_existentes(valores)
@@ -523,12 +634,18 @@ def sincronizar_gestoria(worksheet, df_maxinet: pd.DataFrame, dry_run: bool = Fa
         ultima_fila = max((f for f, _, _ in existentes.values()), default=FILA_ENCABEZADO)
         fila_inicio = ultima_fila + 1
         fila_fin = fila_inicio + len(df_nuevos) - 1
-        valores_nuevos = df_nuevos.fillna("").astype(str).values.tolist()
+        valores_nuevos = df_nuevos[COLUMNAS_SHEET].fillna("").astype(str).values.tolist()
+        extras_nuevos = df_nuevos[[c for _, c, _ in COLUMNAS_COBRANZA_EXTRA]].fillna("").astype(str).values.tolist()
         if not dry_run:
             worksheet.update(
                 range_name=f"{COL_INICIO}{fila_inicio}:{COL_FIN}{fila_fin}",
                 values=valores_nuevos,
                 value_input_option="USER_ENTERED",
+            )
+            worksheet.update(
+                range_name=f"{COL_EXTRA_INICIO}{fila_inicio}:{COL_EXTRA_FIN}{fila_fin}",
+                values=extras_nuevos,
+                value_input_option="RAW",
             )
         log.info(
             "%sFilas nuevas: %d en %s%d:%s%d (folios %s; %d ya cerrados en Maxinet)",
@@ -569,6 +686,13 @@ def sincronizar_gestoria(worksheet, df_maxinet: pd.DataFrame, dry_run: bool = Fa
     if fechas_malas:
         log.warning("Fechas de evento con año imposible en Maxinet (se conserva la del Sheet): folios %s", sorted(fechas_malas))
 
+    cob_texto, cob_numero, conteo_cobranza = calcular_refrescos_cobranza(valores, df_maxinet)
+    actualizaciones.extend(cob_numero)
+    if cob_texto:
+        if not dry_run:
+            _escribir_en_lotes(worksheet, cob_texto, modo="RAW")
+    log.info("%sCampos de cargo y cobranza refrescados: %s", "[dry-run] " if dry_run else "", conteo_cobranza or "ninguno")
+
     if n_reabiertos:
         log.warning(
             "%d folios están CERRADO en el Sheet pero ABIERTO en Maxinet; no se reabren "
@@ -584,7 +708,7 @@ def sincronizar_gestoria(worksheet, df_maxinet: pd.DataFrame, dry_run: bool = Fa
     else:
         log.info("No hay folios para cerrar, fechas de cierre por llenar ni campos por refrescar.")
 
-    return len(df_nuevos), n_cerrados, n_cerrado_fecha, sum(conteo_refrescos.values())
+    return len(df_nuevos), n_cerrados, n_cerrado_fecha, sum(conteo_refrescos.values()) + sum(conteo_cobranza.values())
 
 
 def conectar_hoja_historico(libro):
@@ -676,6 +800,7 @@ def main():
         df_maxinet = descargar_gestoria_todos()
 
         worksheet = conectar_sheet_gestoria()
+        asegurar_columnas_cobranza(worksheet, dry_run=dry_run)
         nuevos, cerrados, fechas, refrescados = sincronizar_gestoria(worksheet, df_maxinet, dry_run=dry_run)
 
         # Secundario: si falla (cuota, rango protegido) se avisa pero no se
