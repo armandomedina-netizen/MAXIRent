@@ -2,10 +2,12 @@ name: MKT Monday
 
 on:
   schedule:
-    # La corrida de las 9:00 hora CDMX (UTC-6) se pide al :07 porque el reloj de GitHub salta o
-    # retrasa horas los disparos que caen al :00, y se repite cada hora hasta las 12:00 como respaldo.
+    # Ventana de 8:00 a 10:30 hora CDMX (UTC-6): cada media hora de 8:07 a 10:07. Se pide al :07 y
+    # al :37 porque el reloj de GitHub salta o retrasa los disparos que caen al :00, y la última sale
+    # con margen para terminar antes de las 10:30 aunque se retrase.
     # Una corrida sin cambios en monday no escribe nada en la hoja.
-    - cron: "7 15-18 * * *"
+    - cron: "7,37 14-15 * * *"
+    - cron: "7 16 * * *"
   workflow_dispatch: {}
 
 concurrency:
