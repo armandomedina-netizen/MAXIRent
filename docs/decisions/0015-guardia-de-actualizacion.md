@@ -50,3 +50,7 @@ Cambios:
 - **Presupuesto total de 38 minutos** (`PRESUPUESTO_TOTAL_SEG`), menor al timeout del workflow (45): cada corrida en seco y cada espera de relanzado reciben como máximo lo que queda. Lo que no alcance se informa como `NO VERIFICADO` (código 124) en el resumen y la guardia termina con código 1 y su informe en vez de morir cancelada.
 - **Duración por paso en el log** (`Paso <nombre>: <estado> (<s> s; quedan <s> s del presupuesto)`) y aviso en el log de cada reintento por 429 de Sheets. La próxima vez que se tarde se sabrá en qué paso.
 - Sin cambios en qué se revisa ni en cuándo se relanza.
+
+## Actualización 2026-12-07: Ticket Sac/Maxiemergencia deja de vigilarse
+
+- La guardia falló cuatro veces (5 y 6 dic) por una celda `#REF!` en `Ticket Sac/Maxiemergencia` (A13): su `IMPORTRANGE` apuntaba al libro MaxiEmergencia de Nuvia, que según Armando se borró. La pestaña se conserva en el Tablero, sin eliminarla, pero se quita de `PESTANAS_OPCIONALES` para que su error no haga fallar la guardia. Si se reconecta un origen, basta volver a agregarla a esa lista.
