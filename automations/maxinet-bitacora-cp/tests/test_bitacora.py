@@ -3,6 +3,7 @@ import logging
 
 import gspread
 import pytest
+import requests
 
 import maxinet_bitacora_cp as m
 from tests.fakes import HojaFalsa, dia, fila_hoja, fila_maxinet
@@ -14,6 +15,7 @@ I = m.IDX
 def entorno(monkeypatch):
     for v in ("FECHA_DESDE", "FECHA_HASTA", "DRY_RUN", "FORZAR", "WORKSHEET_BITACORA_NAME"):
         monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("MESES_CERRADOS", "0")               # las pruebas de meses cerrados lo activan explícitamente
 
 
 # ---------------------------------------------------------------- estructura
@@ -416,3 +418,155 @@ def test_un_error_sale_con_codigo_1_y_sin_escribir(monkeypatch):
     with pytest.raises(SystemExit) as e:
         m.main()
     assert e.value.code == 1 and hoja.escrituras == []
+
+
+# ---------------------------------------------------------------- meses cerrados (7-dic-2026: noviembre quedó atrás)
+def test_nombre_de_la_pestana_de_un_mes_cerrado():
+    assert m.nombre_pestana_mes(2026, 11) == "BITACORA CP NOVIEMBRE 2026"
+    assert m.nombre_pestana_mes(2027, 1) == "BITACORA CP ENERO 2027"
+
+
+def test_meses_anteriores_cruzan_el_cambio_de_anio():
+    assert m.meses_anteriores("2026-12-07", 2) == [(2026, 11), (2026, 10)]
+    assert m.meses_anteriores("2027-01-01", 3) == [(2026, 12), (2026, 11), (2026, 10)]
+    assert m.meses_anteriores("2026-12-07", 0) == []
+
+
+@pytest.mark.parametrize("anio,mes,esperado", [(2026, 11, ("2026-11-01", "2026-11-30")),
+                                               (2026, 12, ("2026-12-01", "2026-12-31")),
+                                               (2028, 2, ("2028-02-01", "2028-02-29")),
+                                               (2027, 2, ("2027-02-01", "2027-02-28"))])
+def test_rango_de_un_mes_completo(anio, mes, esperado):
+    assert m.rango_de_mes(anio, mes) == esperado
+
+
+class LibroDeMeses:
+    def __init__(self, hojas):
+        self.hojas = hojas
+
+    def worksheet(self, nombre):
+        if nombre not in self.hojas:
+            raise gspread.exceptions.WorksheetNotFound(nombre)
+        return self.hojas[nombre]
+
+
+def _meses(monkeypatch, hojas, por_rango, cuantos="2"):
+    monkeypatch.setenv("MESES_CERRADOS", cuantos)
+    pedidos = []
+    monkeypatch.setattr(m, "abrir_libro", lambda: LibroDeMeses(hojas))
+
+    def descargar(desde, hasta):
+        pedidos.append((desde, hasta))
+        return m.normalizar_filas(por_rango[(desde, hasta)])
+    monkeypatch.setattr(m, "descargar_bitacora", descargar)
+    return pedidos
+
+
+def test_un_mes_cerrado_se_reemplaza_con_lo_que_maxinet_dice_hoy(monkeypatch, caplog):
+    viejo = HojaFalsa([fila_hoja("2026-11-03", Reserva="1")])
+    nuevo = [fila_maxinet("2026-11-03", Reserva="1"), fila_maxinet("2026-11-14", Reserva="2")]
+    pedidos = _meses(monkeypatch, {"BITACORA CP NOVIEMBRE 2026": viejo}, {("2026-11-01", "2026-11-30"): nuevo,
+                                                                          ("2026-10-01", "2026-10-31"): []})
+    with caplog.at_level(logging.INFO):
+        fallos = m.refrescar_meses_cerrados("2026-12-07")
+    assert fallos == [] and pedidos == [("2026-11-01", "2026-11-30")]
+    assert len(viejo.filas) == 2 and viejo.filas[1][I["Reserva"]] == 2          # el identificador numérico se tipa
+    assert "No existe la pestaña 'BITACORA CP OCTUBRE 2026'" in caplog.text     # octubre no tiene pestaña: se omite
+    assert "al día: 2 servicios (antes 1)" in caplog.text
+
+
+def test_si_falta_la_pestana_no_se_descarga_ni_se_crea_nada(monkeypatch, caplog):
+    pedidos = _meses(monkeypatch, {}, {})
+    with caplog.at_level(logging.WARNING):
+        assert m.refrescar_meses_cerrados("2026-12-07") == []
+    assert pedidos == [] and caplog.text.count("No existe la pestaña") == 2
+
+
+def test_un_mes_cerrado_que_falla_se_reporta_y_no_detiene_a_los_demas(monkeypatch):
+    nov, octu = HojaFalsa([fila_hoja("2026-11-03")]), HojaFalsa([fila_hoja("2026-10-03")])
+    _meses(monkeypatch, {"BITACORA CP NOVIEMBRE 2026": nov, "BITACORA CP OCTUBRE 2026": octu},
+           {("2026-10-01", "2026-10-31"): [fila_maxinet("2026-10-03"), fila_maxinet("2026-10-04")]})   # noviembre: KeyError
+    assert m.refrescar_meses_cerrados("2026-12-07") == ["BITACORA CP NOVIEMBRE 2026"]
+    assert len(octu.filas) == 2 and nov.escrituras == []
+
+
+def test_corrida_manual_con_fechas_no_toca_los_meses_cerrados(monkeypatch):
+    pedidos = _meses(monkeypatch, {"BITACORA CP NOVIEMBRE 2026": HojaFalsa()}, {})
+    monkeypatch.setenv("FECHA_DESDE", "2026-12-01")
+    assert m.refrescar_meses_cerrados("2026-12-07") == [] and pedidos == []
+
+
+def test_meses_cerrados_cero_los_desactiva_y_un_valor_invalido_detiene(monkeypatch):
+    pedidos = _meses(monkeypatch, {"BITACORA CP NOVIEMBRE 2026": HojaFalsa()}, {}, cuantos="0")
+    assert m.refrescar_meses_cerrados("2026-12-07") == [] and pedidos == []
+    monkeypatch.setenv("MESES_CERRADOS", "dos")
+    with pytest.raises(RuntimeError):
+        m.refrescar_meses_cerrados("2026-12-07")
+
+
+def test_por_defecto_se_refrescan_dos_meses_cerrados(monkeypatch):
+    monkeypatch.delenv("MESES_CERRADOS")
+    pedidos = _meses(monkeypatch, {"BITACORA CP NOVIEMBRE 2026": HojaFalsa(), "BITACORA CP OCTUBRE 2026": HojaFalsa()},
+                     {("2026-11-01", "2026-11-30"): [fila_maxinet("2026-11-03")],
+                      ("2026-10-01", "2026-10-31"): [fila_maxinet("2026-10-03")]}, cuantos="")
+    assert m.refrescar_meses_cerrados("2026-12-07") == [] and len(pedidos) == 2
+
+
+def test_main_deja_el_mes_corriente_al_dia_y_sale_con_1_si_un_mes_cerrado_falla(monkeypatch):
+    hoja = HojaFalsa()
+    _preparar(monkeypatch, hoja, [fila_maxinet("2026-11-01")])
+    monkeypatch.setattr(m, "refrescar_meses_cerrados", lambda hasta: ["BITACORA CP OCTUBRE 2026"])
+    with pytest.raises(SystemExit) as e:
+        m.main()
+    assert e.value.code == 1 and len(hoja.filas) == 1
+
+
+# ---------------------------------------------------------------- reintento de la descarga (5-dic-2026)
+class RespuestaFalsa:
+    content = b'{"data": []}'
+
+
+class SesionFalsa:
+    def __init__(self, fallos):
+        self.fallos = fallos
+        self.llamadas = 0
+
+    def post(self, url, data=None, timeout=None):
+        self.llamadas += 1
+        if self.llamadas <= self.fallos:
+            raise requests.ConnectionError("Connection reset by peer")
+        return RespuestaFalsa()
+
+
+def _sesiones(monkeypatch, fallos_por_sesion):
+    sesiones = [SesionFalsa(f) for f in fallos_por_sesion]
+    monkeypatch.setenv("MAXINET_BASE_URL", "http://maxinet.test/v2")
+    monkeypatch.setattr(m, "login_maxinet", lambda: sesiones.pop(0))
+    esperas = []
+    monkeypatch.setattr(m.time, "sleep", esperas.append)
+    return esperas
+
+
+def test_la_descarga_se_repite_con_sesion_nueva_si_maxinet_corta_la_conexion(monkeypatch, caplog):
+    esperas = _sesiones(monkeypatch, [1, 1, 0])
+    with caplog.at_level(logging.WARNING):
+        assert m.descargar_bitacora("2026-12-01", "2026-12-05") == []
+    assert esperas == [30, 60] and caplog.text.count("Maxinet cortó la conexión") == 2
+
+
+def test_la_descarga_se_rinde_tras_tres_cortes_seguidos(monkeypatch):
+    _sesiones(monkeypatch, [1, 1, 1])
+    with pytest.raises(requests.ConnectionError):
+        m.descargar_bitacora("2026-12-01", "2026-12-05")
+
+
+def test_un_timeout_de_lectura_no_se_reintenta(monkeypatch):
+    class Lenta:
+        def post(self, *a, **k):
+            raise requests.ReadTimeout("lento")
+    monkeypatch.setenv("MAXINET_BASE_URL", "http://maxinet.test/v2")
+    llamadas = []
+    monkeypatch.setattr(m, "login_maxinet", lambda: llamadas.append(1) or Lenta())
+    with pytest.raises(requests.ReadTimeout):
+        m.descargar_bitacora("2026-12-01", "2026-12-05")
+    assert len(llamadas) == 1
