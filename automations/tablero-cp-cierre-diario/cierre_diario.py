@@ -76,6 +76,7 @@ FILAS_MAX = 400            # las tablas diarias terminan mucho antes; se lee has
 VENTANA_DIAS = 8           # días hacia atrás que se revisan
 MIN_FILAS_FLOTA = 1000     # filas de FLOTA CP con la fecha del día para dar los datos por cargados
 DIAS_FOTOS = 14
+FILAS_EXTRA = 100          # filas que se agregan a la pestaña de fotos cuando se queda sin lugar
 VENTANA_HUECOS_DIAS = 14   # días hacia atrás en que un día vacío entre columnas llenas se sigue considerando un hueco por rellenar
 ESPERA_MANANA_MIN = 25     # por la mañana, minutos máximos que espera a que FLOTA CP cargue el día de ayer
 SONDEO_ESPERA_SEG = 30     # cada cuánto vuelve a leer la fecha de FLOTA CP mientras espera
@@ -310,6 +311,19 @@ class Fotos:
             self._filas_cache = reintentar(ws.get_all_values)
         return self._filas_cache
 
+    @staticmethod
+    def _fila_libre(filas: list) -> int:
+        """Primera fila vacía después del encabezado (las que dejó la purga) o, si no hay, la siguiente al final."""
+        return next((i + 1 for i, f in enumerate(filas) if i > 0 and not any(f)), max(len(filas), 1) + 1)
+
+    @staticmethod
+    def _escribir_fila(ws, n: int, valores: list):
+        """Escribe la fila `n`; si la hoja ya no tiene lugar, primero la agranda."""
+        if n > ws.row_count:
+            reintentar(ws.add_rows, n - ws.row_count + FILAS_EXTRA)
+            log.info("%s llegó a su última fila; se agrandó", HOJA_FOTOS)
+        reintentar(ws.update, range_name=f"A{n}:C{n}", values=[valores], value_input_option="RAW")
+
     def gid_de(self, logico: str):
         """Identificador guardado de la pestaña que siempre se ha llamado `logico`, o None si aún no se guardó."""
         for fila in self._filas()[1:]:
@@ -325,9 +339,8 @@ class Fotos:
             return
         filas = reintentar(ws.get_all_values)
         destino = next((i + 1 for i, f in enumerate(filas) if i > 0 and len(f) >= 2 and f[0] == "gid" and f[1] == logico),
-                       len(filas) + 1)
-        reintentar(ws.update, range_name=f"A{destino}:C{destino}", values=[["gid", logico, str(gid)]],
-                   value_input_option="RAW")
+                       self._fila_libre(filas))
+        self._escribir_fila(ws, destino, ["gid", logico, str(gid)])
         self._filas_cache = None
 
     def leer_todas(self, pestana: str) -> dict:
@@ -347,10 +360,9 @@ class Fotos:
         self._filas_cache = None
         filas = reintentar(ws.get_all_values)
         destino = next((i + 1 for i, f in enumerate(filas) if i > 0 and len(f) >= 2 and f[0] == fecha.isoformat()
-                        and f[1] == pestana), len(filas) + 1)
-        reintentar(ws.update, range_name=f"A{destino}:C{destino}",
-                   values=[[fecha.isoformat(), pestana, json.dumps({str(k): v for k, v in sorted(valores.items())})]],
-                   value_input_option="RAW")
+                        and f[1] == pestana), self._fila_libre(filas))
+        self._escribir_fila(ws, destino, [fecha.isoformat(), pestana,
+                                          json.dumps({str(k): v for k, v in sorted(valores.items())})])
         viejas = [i + 1 for i, f in enumerate(filas) if i > 0 and f and f[0] and _es_fecha(f[0]) and
                   dt.date.fromisoformat(f[0]) < hoy - dt.timedelta(days=DIAS_FOTOS)]
         if viejas:

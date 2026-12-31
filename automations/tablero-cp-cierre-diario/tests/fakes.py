@@ -85,8 +85,9 @@ class FotosFalsas:
 class HojaOculta:
     """Pestaña oculta del cierre: filas de texto, con lo mínimo que usa cierre_diario.Fotos."""
 
-    def __init__(self, filas, id=900):
+    def __init__(self, filas, id=900, row_count=200):
         self.filas, self.id, self.title = [list(f) for f in filas], id, "_CIERRE_DIARIO"
+        self.row_count = row_count
         self.limpiadas = []
 
     def get_all_values(self):
@@ -95,9 +96,14 @@ class HojaOculta:
     def update(self, range_name=None, values=None, value_input_option=None):
         m = re.fullmatch(r"A(\d+):C(\d+)", range_name)
         n = int(m[1])
+        if n > self.row_count:
+            raise ValueError(f"Range exceeds grid limits. Max rows: {self.row_count}")
         while len(self.filas) < n:
             self.filas.append(["", "", ""])
         self.filas[n - 1] = list(values[0])
 
     def batch_clear(self, rangos):
         self.limpiadas.extend(rangos)
+
+    def add_rows(self, n):
+        self.row_count += n

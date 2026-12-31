@@ -287,6 +287,37 @@ def test_guardar_gid_actualiza_la_fila_existente_y_no_escribe_en_seco():
     assert len(oculta.filas) == 2
 
 
+def _ocultas(filas, row_count=200):
+    oculta = HojaOculta([["fecha", "pestaña", "valores_por_fila"]] + filas, row_count=row_count)
+    libro = LibroFalso([oculta]); libro.hojas = {"_CIERRE_DIARIO": oculta}
+    return oculta, c.Fotos(libro, escribir=True)
+
+
+def test_guardar_reutiliza_las_filas_que_vacio_la_purga():
+    # El 2026-12-31 la pestaña llegó a la fila 200 con 156 vacías y el cierre falló con "exceeds grid limits".
+    oculta, f = _ocultas([["gid", "UNIDADES CP", "0"], ["", "", ""], ["", "", ""], ["2026-12-29", "UNIDADES CP", '{"4": 7}']],
+                         row_count=5)
+    f.guardar(dt.date(2026, 12, 30), "UNIDADES CP", {4: 9}, dt.date(2026, 12, 31))
+    f.guardar(dt.date(2026, 12, 30), "OTRA", {4: 8}, dt.date(2026, 12, 31))
+    assert [x[0] for x in oculta.filas] == ["fecha", "gid", "2026-12-30", "2026-12-30", "2026-12-29"]
+    assert oculta.row_count == 5
+    assert f.leer_todas("UNIDADES CP") == {dt.date(2026, 12, 29): {4: 7}, dt.date(2026, 12, 30): {4: 9}}
+
+
+def test_guardar_actualiza_la_foto_del_dia_aunque_haya_filas_vacias_antes():
+    oculta, f = _ocultas([["", "", ""], ["2026-12-30", "UNIDADES CP", '{"4": 7}']])
+    f.guardar(dt.date(2026, 12, 30), "UNIDADES CP", {4: 9}, dt.date(2026, 12, 31))
+    assert oculta.filas[1] == ["", "", ""] and oculta.filas[2][2] == '{"4": 9}'
+
+
+def test_la_pestana_de_fotos_se_agranda_si_no_queda_lugar():
+    oculta, f = _ocultas([["2026-12-29", "UNIDADES CP", '{"4": 7}']], row_count=2)
+    f.guardar(dt.date(2026, 12, 30), "UNIDADES CP", {4: 9}, dt.date(2026, 12, 31))
+    f.guardar_gid("UNIDADES CP", 5)
+    assert oculta.row_count == 3 + c.FILAS_EXTRA
+    assert [x[0] for x in oculta.filas] == ["fecha", "2026-12-29", "2026-12-30", "gid"]
+
+
 # ---------------------------------------------------------------- hojas más anchas que la columna ZZ
 def test_leer_estado_encuentra_las_fechas_pasada_la_columna_702():
     """3-dic-2026: REPORTE FLOTA CP y UTILIZACION POR GRUPO llegaron a la columna AAA (703) y la lectura fija A2:ZZ2 dejó de
